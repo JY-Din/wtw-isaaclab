@@ -1,10 +1,11 @@
 """Load the pinned WTW code in isolation and supply IsaacGym-compatible math."""
 
 import ast
+import copy
 import math
 import os
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -80,7 +81,7 @@ class Wrapper:
 @contextmanager
 def isolated_modules():
     """Restore all replaced packages, including when an upstream import fails."""
-    roots = {"go1_gym", "isaacgym", "gym", "ml_logger", "params_proto", "matplotlib"}
+    roots = {"go1_gym_learn", "go1_gym", "isaacgym", "gym", "ml_logger", "params_proto", "matplotlib"}
 
     def selected():
         return {k: v for k, v in sys.modules.items() if k.partition(".")[0] in roots}
@@ -224,3 +225,82 @@ def random_inputs(env):
     data["last_last_actions"][1, ::2] = 0
     vars(env).update({k: v.clone() for k, v in data.items()})
     return data
+
+
+WTW_RUN = WTW_ROOT / "runs/gait-conditioned-agility/pretrain-v0/train/025417.456545"
+
+
+class RecordingLogger:
+    """Capture ml_logger calls from the unmodified WTW runner."""
+
+    prefix = "test"
+    Sync = nullcontext
+
+    def __init__(self):
+        self.metrics = []
+        self.summaries = []
+        self.checkpoints = []
+        self.records = []
+        self.metric_prefix = None
+        self.count = 0
+
+    @contextmanager
+    def Prefix(self, metrics):
+        self.metric_prefix = metrics
+        try:
+            yield
+        finally:
+            self.metric_prefix = None
+
+    def store_metrics(self, **values):
+        self.metrics.append((self.metric_prefix, {k: float(v) for k, v in values.items()}))
+
+    def every(self, freq, key, start_on):
+        self.count += 1
+        return (self.count - start_on) % freq == 0
+
+    def log_metrics_summary(self, key_values):
+        self.summaries.append(key_values)
+
+    def torch_save(self, state, path):
+        self.checkpoints.append((path, copy.deepcopy(state)))
+
+    def save_pkl(self, obj, path, append):
+        assert append
+        self.records.append((path, copy.deepcopy(obj)))
+
+    def start(self, *args):
+        pass
+
+    def since(self, key):
+        return 0.0
+
+    split = since
+    duplicate = start
+    job_running = start
+
+    def upload_file(self, **kwargs):
+        pass
+
+
+@contextmanager
+def learner(tiny=False):
+    """Keep WTW's lazy runner imports isolated for the duration of a test."""
+    # WTW assigns False to a torch class method. Restore it when leaving the reference scope.
+    from unittest.mock import patch
+
+    normal = torch.distributions.Normal
+    with isolated_modules(), patch.object(normal, "set_default_validate_args", normal.set_default_validate_args):
+        stub("params_proto", PrefixProto=Proto)
+        logger = RecordingLogger()
+        stub("ml_logger", logger=logger)
+        package = import_module("go1_gym_learn.ppo_cse")
+        ppo = import_module("go1_gym_learn.ppo_cse.ppo")
+        ac = package.actor_critic.AC_Args
+        if tiny:
+            ac.actor_hidden_dims = [12, 8]
+            ac.critic_hidden_dims = [11, 7]
+            ac.adaptation_module_branch_hidden_dims = [9]
+        yield SimpleNamespace(AC_Args=ac, PPO_Args=ppo.PPO_Args, RunnerArgs=package.RunnerArgs,
+                              ActorCritic=package.ActorCritic, RolloutStorage=package.RolloutStorage,
+                              PPO=ppo.PPO, Runner=package.Runner, logger=logger)
