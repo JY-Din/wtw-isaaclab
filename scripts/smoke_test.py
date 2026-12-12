@@ -1,0 +1,62 @@
+"""Run finite-value and throughput checks on one registered WTW task."""
+
+import argparse
+import sys
+from pathlib import Path
+from time import perf_counter
+
+from isaaclab.app import add_launcher_args, launch_simulation
+from isaaclab.sim import SimulationCfg
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+def run(args) -> None:
+    """Time policy steps including observation, reward and torque checks."""
+    import gymnasium as gym
+    import torch
+
+    import wtw_isaaclab  # noqa: F401
+
+    robot = "Go1" if args.robot == "go1" else "MiniCheetah"
+    task = f"WTW-{robot}{'-Play' if args.play else ''}-v0"
+    cfg = gym.envs.registration.load_env_creator(gym.spec(task).kwargs["env_cfg_entry_point"])()
+    cfg.scene.num_envs = args.num_envs
+    cfg.sim.device = args.device
+    cfg.seed = args.seed
+    with gym.make(task, cfg=cfg) as wrapped, torch.inference_mode():
+        env = wrapped.unwrapped
+        wrapped.reset()
+        torch.cuda.synchronize(env.device)
+        start = perf_counter()
+        for step in range(args.steps):
+            action = torch.empty(args.num_envs, 12, device=env.device).uniform_(-1, 1)
+            obs, reward, _, _, _ = wrapped.step(action)
+            for key, width in (("policy", 70), ("critic", 2), ("history", 2100)):
+                assert obs[key].shape == (args.num_envs, width)
+            for key, value in {**obs, "reward": reward, "torques": env.torques}.items():
+                assert torch.isfinite(value).all(), (key, step)
+        torch.cuda.synchronize(env.device)
+        rate = args.steps / (perf_counter() - start)
+        print(f"{task} {args.num_envs} envs, {args.steps} steps: {rate:.2f} steps/s, "
+              f"{rate * args.num_envs:.2f} env-steps/s", flush=True)
+
+
+def main() -> None:
+    """Start headless Kit after consuming script arguments."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--robot", choices=("go1", "mini_cheetah"), default="go1")
+    parser.add_argument("--play", action="store_true")
+    parser.add_argument("--num_envs", type=int, default=64)
+    parser.add_argument("--steps", type=int, default=200)
+    parser.add_argument("--seed", type=int, default=42)
+    add_launcher_args(parser)
+    args = parser.parse_args()
+    args.headless = True
+    sys.argv = [sys.argv[0]]  # ISSUE-007
+    with launch_simulation(SimulationCfg(device=args.device), args):
+        run(args)
+
+
+if __name__ == "__main__":
+    main()

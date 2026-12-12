@@ -21,3 +21,5 @@ wandb/
 # Editors
 .vscode/
 .idea/
+
+.cache/

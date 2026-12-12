@@ -1,6 +1,7 @@
 """Effective Go1 training settings from Cfg, config_go1 and train_go1, in SI units."""
 
 import math
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -8,6 +9,7 @@ import numpy as np
 
 @dataclass
 class EnvCfg:
+    send_timeouts: bool = True
     num_envs: int = 4000
     num_observations: int = 70
     num_privileged_obs: int = 2
@@ -22,6 +24,7 @@ class EnvCfg:
 
 @dataclass
 class CommandsCfg:
+    command_curriculum: bool = True
     num_commands: int = 15
     resampling_time: int = 10
     curriculum_type: str = 'RewardThresholdCurriculum'
@@ -88,6 +91,12 @@ class CurriculumThresholdsCfg:
 
 @dataclass
 class InitStateCfg:
+    """Initial pose (m, XYZW), velocities (m/s, rad/s) and joint angles (rad)."""
+
+    pos: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.34])
+    rot: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0, 1.0])
+    lin_vel: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    ang_vel: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
     default_joint_angles: dict[str, float] = field(default_factory=lambda: {
         'FL_hip_joint': 0.1,
         'RL_hip_joint': 0.1,
@@ -123,6 +132,9 @@ class AssetCfg:
 
 @dataclass
 class RewardsCfg:
+    soft_dof_pos_limit: float = 0.9
+    use_terminal_body_height: bool = True
+    terminal_body_height: float = 0.05
     tracking_sigma: float = 0.25
     tracking_sigma_yaw: float = 0.25
     base_height_target: float = 0.3
@@ -183,6 +195,7 @@ class RewardScalesCfg:
 
 @dataclass
 class NormalizationCfg:
+    clip_actions: float = 10.0
     clip_observations: float = 100.0
     friction_range: list[float] = field(default_factory=lambda: [0, 1])
     restitution_range: list[float] = field(default_factory=lambda: [0, 1.0])
@@ -220,17 +233,88 @@ class NoiseScalesCfg:
 
 @dataclass
 class DomainRandCfg:
-    lag_timesteps: int = 6
+    """WTW randomization intervals (s), mass (kg), offsets (m or rad), gravity (m/s²) and pushes (m/s)."""
+
+    rand_interval_s: int = 4
+    randomize_rigids_after_start: bool = False
+    randomize_friction: bool = True
+    friction_range: list[float] = field(default_factory=lambda: [0.1, 3.0])
+    randomize_restitution: bool = True
+    restitution_range: list[float] = field(default_factory=lambda: [0.0, 0.4])
+    randomize_base_mass: bool = True
+    added_mass_range: list[float] = field(default_factory=lambda: [-1.0, 3.0])
+    randomize_com_displacement: bool = False
+    com_displacement_range: list[float] = field(default_factory=lambda: [-0.15, 0.15])
+    randomize_motor_strength: bool = True
+    motor_strength_range: list[float] = field(default_factory=lambda: [0.9, 1.1])
+    randomize_Kp_factor: bool = False
+    Kp_factor_range: list[float] = field(default_factory=lambda: [0.8, 1.3])
+    randomize_Kd_factor: bool = False
+    Kd_factor_range: list[float] = field(default_factory=lambda: [0.5, 1.5])
+    gravity_rand_interval_s: float = 8.0
+    gravity_impulse_duration: float = 0.99
+    randomize_gravity: bool = True
+    gravity_range: list[float] = field(default_factory=lambda: [-1.0, 1.0])
+    push_robots: bool = False
+    push_interval_s: int = 15
+    max_push_vel_xy: float = 0.5
     randomize_lag_timesteps: bool = True
+    lag_timesteps: int = 6
+    restitution: float = 0.5
+    randomize_friction_indep: bool = False
+    randomize_ground_friction: bool = True
+    ground_friction_range: list[float] = field(default_factory=lambda: [0.0, 0.0])
+    randomize_motor_offset: bool = True
+    motor_offset_range: list[float] = field(default_factory=lambda: [-0.02, 0.02])
+    tile_height_range: list[float] = field(default_factory=lambda: [-0.0, 0.0])
+    tile_height_curriculum: bool = False
+    tile_height_update_interval: int = 1000000
+    tile_height_curriculum_step: float = 0.01
+
+
+@dataclass
+class TerrainCfg:
+    """Flat ground material, reset offsets and half-widths in m and yaw half-width in rad."""
+
+    static_friction: float = 1.0
+    dynamic_friction: float = 1.0
+    restitution: float = 0.0
+    x_init_range: float = 0.2
+    y_init_range: float = 0.2
+    yaw_init_range: float = 3.14
+    x_init_offset: float = 0.0
+    y_init_offset: float = 0.0
+
+
+@dataclass
+class PhysxCfg:
+    """IsaacGym solver settings with contact distances in m and speeds in m/s."""
+
+    num_threads: int = 10
+    solver_type: int = 1
+    num_position_iterations: int = 4
+    num_velocity_iterations: int = 0
+    contact_offset: float = 0.01
+    rest_offset: float = 0.0
+    bounce_threshold_velocity: float = 0.5
+    max_depenetration_velocity: float = 1.0
+    max_gpu_contact_pairs: int = 8388608
+    default_buffer_size_multiplier: int = 5
+    contact_collection: int = 2
 
 
 @dataclass
 class SimCfg:
+    """Physics period in s and configured acceleration in m/s² before WTW overrides gravity."""
+
+    physx: PhysxCfg = field(default_factory=PhysxCfg)
     dt: float = 0.005
+    gravity: list[float] = field(default_factory=lambda: [0.0, 0.0, -9.81])
 
 
 @dataclass
 class WtwCfg:
+    terrain: TerrainCfg = field(default_factory=TerrainCfg)
     env: EnvCfg = field(default_factory=EnvCfg)
     commands: CommandsCfg = field(default_factory=CommandsCfg)
     curriculum_thresholds: CurriculumThresholdsCfg = field(default_factory=CurriculumThresholdsCfg)
@@ -266,6 +350,31 @@ class WtwCfg:
         """
         return math.ceil(self.env.episode_length_s / self.dt)
 
+    @property
+    def resampling_steps(self) -> int:
+        """Return policy steps between commands, truncated as in WTW's callback."""
+        return int(self.commands.resampling_time / self.dt)
+
+    @property
+    def rand_interval(self) -> int:
+        """Return policy steps between motor draws."""
+        return math.ceil(self.domain_rand.rand_interval_s / self.dt)
+
+    @property
+    def gravity_rand_interval(self) -> int:
+        """Return global policy steps between gravity draws."""
+        return math.ceil(self.domain_rand.gravity_rand_interval_s / self.dt)
+
+    @property
+    def gravity_rand_duration(self) -> int:
+        """Return active steps based on the already rounded gravity interval."""
+        return math.ceil(self.gravity_rand_interval * self.domain_rand.gravity_impulse_duration)
+
+    @property
+    def push_interval(self) -> int:
+        """Return policy steps between pushes when enabled."""
+        return math.ceil(self.domain_rand.push_interval_s / self.dt)
+
 
 def go1_cfg() -> WtwCfg:
     """Build the effective WTW Go1 training configuration.
@@ -274,3 +383,48 @@ def go1_cfg() -> WtwCfg:
         A fresh configuration with the config_go1 and train_go1 overrides.
     """
     return WtwCfg()
+
+
+class _MiniCheetahCfg(WtwCfg):
+    """Identify Mini Cheetah independently of user overrides to control_type."""
+
+
+def mini_cheetah_cfg() -> WtwCfg:
+    """Adapt Go1 training to Mini Cheetah geometry (m), joint signs (rad) and PD control."""
+    cfg = _MiniCheetahCfg()
+    cfg.init_state.pos[2] = 0.32
+    angles = cfg.init_state.default_joint_angles
+    for leg in ("FR", "FL", "RR", "RL"):
+        angles[f"{leg}_thigh_joint"] = -0.8
+        angles[f"{leg}_calf_joint"] = 1.62
+    cfg.control.control_type = "P"
+    cfg.rewards.base_height_target = 0.27
+    c = cfg.commands
+    c.body_height_cmd = [-0.22, 0.13]
+    c.limit_body_height = c.body_height_cmd.copy()
+    c.footswing_height_range = [0.03, 0.30]
+    c.limit_footswing_height = c.footswing_height_range.copy()
+    c.stance_width_range = [0.09, 0.39]
+    c.limit_stance_width = c.stance_width_range.copy()
+    return cfg
+
+
+def play_cfg(cfg: WtwCfg) -> WtwCfg:
+    """Copy training settings and apply WTW's play.py overrides."""
+    cfg = deepcopy(cfg)
+    # Ignore num_recording_envs, terrain num_rows/num_cols/border_size/center_robots/
+    # center_span/teleport_robots and the absent randomize_joint_friction flag.
+    cfg.env.num_envs = 1
+    dr = cfg.domain_rand
+    dr.push_robots = False
+    dr.randomize_friction = dr.randomize_gravity = dr.randomize_restitution = False
+    dr.randomize_motor_offset = dr.randomize_motor_strength = False
+    dr.randomize_friction_indep = dr.randomize_ground_friction = False
+    dr.randomize_base_mass = dr.randomize_com_displacement = False
+    dr.randomize_Kd_factor = dr.randomize_Kp_factor = False
+    # WTW-QUIRK: randomize_lag_timesteps enables a fixed delay of six physics steps.
+    dr.lag_timesteps = 6
+    dr.randomize_lag_timesteps = True
+    # DEVIATION: WTW's play script forces actuator_net because it only ships Go1's network.
+    cfg.control.control_type = "P" if isinstance(cfg, _MiniCheetahCfg) else "actuator_net"
+    return cfg

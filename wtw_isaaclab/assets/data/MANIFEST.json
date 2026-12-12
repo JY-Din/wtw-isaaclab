@@ -1,0 +1,83 @@
+{
+  "wtw_commit": "0e7236bdc81ce855cbe3d70345a7899452bdeb1c",
+  "files": [
+    {
+      "path": "LICENSES/LICENSE",
+      "source": "LICENSE",
+      "size": 1265,
+      "sha256": "7dc66e1919dbcc2b49af464ceac3518b230e0e253d57988d418e23f01ef675b9"
+    },
+    {
+      "path": "LICENSES/legged_gym/LICENSE",
+      "source": "LICENSES/legged_gym/LICENSE",
+      "size": 1730,
+      "sha256": "d5b70bfeae0eb84295cff9dd7daf71e28a809eae4a1953762d491cb256dafeb6"
+    },
+    {
+      "path": "LICENSES/rsl_rl/LICENSE",
+      "source": "LICENSES/rsl_rl/LICENSE",
+      "size": 1645,
+      "sha256": "8b4a99b53e3eb96dafc69fe08b2c9b0242512fa9fa508e735217f1d06798d35f"
+    },
+    {
+      "path": "actuator_nets/unitree_go1.pt",
+      "source": "resources/actuator_nets/unitree_go1.pt",
+      "size": 16861,
+      "sha256": "d7ae096eb4cbee2ff40e394bbee07c6d95fef340007531ca0eb97ea3367b1027"
+    },
+    {
+      "path": "go1/meshes/calf.stl",
+      "source": "resources/robots/go1/meshes/calf.stl",
+      "size": 1447984,
+      "sha256": "ad3685e132454fd64e4ca3e5089f0d812fb53958e95c14913a22e3193e9e9ed8"
+    },
+    {
+      "path": "go1/meshes/hip.stl",
+      "source": "resources/robots/go1/meshes/hip.stl",
+      "size": 1505284,
+      "sha256": "b6599b9dd2751ebd87449203223f5683a6c235268b76fcc443e00e0d974a06c0"
+    },
+    {
+      "path": "go1/meshes/thigh.stl",
+      "source": "resources/robots/go1/meshes/thigh.stl",
+      "size": 793584,
+      "sha256": "bbf7c0a441323088c59276dbec8a32e708a1c61f42d30a6f6775176366ea23f8"
+    },
+    {
+      "path": "go1/meshes/thigh_mirror.stl",
+      "source": "resources/robots/go1/meshes/thigh_mirror.stl",
+      "size": 950834,
+      "sha256": "1a90b89de47a57cb12a2d703f6b008a6ace8a1890a381c27723296fd0d00b9d8"
+    },
+    {
+      "path": "go1/meshes/trunk.stl",
+      "source": "resources/robots/go1/meshes/trunk.stl",
+      "size": 5619284,
+      "sha256": "051a57995dc6f892fc9bc53cd94e9a894f3dc209fd646e94d55d764150013970"
+    },
+    {
+      "path": "go1/urdf/go1.urdf",
+      "source": "resources/robots/go1/urdf/go1.urdf",
+      "size": 18581,
+      "sha256": "837e62ccebd38bec024f22e8ea82e103165807892e5d2092cd1341ef55b57dfa"
+    },
+    {
+      "path": "go1/urdf/go1_wtw.urdf",
+      "source": "generated",
+      "size": 20491,
+      "sha256": "71cea99ad05865909170ccd5787be474ffe8e0590afa235233de96fec4c034ca"
+    },
+    {
+      "path": "mini_cheetah/urdf/mini_cheetah_simple.urdf",
+      "source": "resources/robots/mini_cheetah/urdf/mini_cheetah_simple.urdf",
+      "size": 24315,
+      "sha256": "ae88fb0d685368c1fd947afea18e179f5fbcf33be61dc03ac27a9b46145cd69c"
+    },
+    {
+      "path": "mini_cheetah/urdf/mini_cheetah_simple_wtw.urdf",
+      "source": "generated",
+      "size": 36353,
+      "sha256": "aa3d68233788b13443fb25d567ec20d8a2c2998908c638921ecca92626670acc"
+    }
+  ]
+}

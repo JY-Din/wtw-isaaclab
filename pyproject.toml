@@ -12,7 +12,10 @@ dependencies = ["torch", "numpy"]
 include = ["wtw_isaaclab*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests/unit"]
 pythonpath = ["."]
 norecursedirs = ["third_party", ".sim", "logs"]
 markers = ["sim: needs Isaac Sim and a GPU (run through tools/gpu_bridge.py)"]
+
+[tool.setuptools.package-data]
+"wtw_isaaclab.assets" = ["data/**/*"]

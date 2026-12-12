@@ -1,0 +1,837 @@
+<!-- urdf_tools v1.0 source=mini_cheetah_simple.urdf keep=['*_foot_fixed'] -->
+<robot name="mini_cheetah">
+  <material name="cheetah_material">
+    <color rgba="0.7 0.7 0.7 1.0" />
+  </material>
+  <!--!!!!!!!!!!!!!!!!!!BODY!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!-->
+  <!--   <link name="trunk">
+        <inertial>
+            <mass value="3.3"/>
+            <origin xyz="0.0 0.0 0.0"/>
+            <inertia ixx="0.011253" ixy="0" ixz="0" iyy="0.036203" iyz="0" izz="0.042673"/>
+        </inertial>
+        <visual>
+            <geometry>
+              mesh filename="meshes/mini_body.obj"/!!!
+	        <box size="0.23 0.18 0.1"/>
+            </geometry>
+            <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        </visual>
+        <collision>
+            <geometry>
+              mesh filename="meshes/mini_body.obj"/
+	      <box size="0.23 0.18 0.1"/>
+            </geometry>
+            <origin rpy="0 0 0" xyz="0 0 0"/>
+        </collision>
+        <material name="cheetah_material"/>
+    </link>
+
+ -->
+  <link name="base">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <box size="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <inertial>
+      <origin xyz="0.012731 0.002186 0.000515" rpy="0 0 0" />
+      <mass value="3.3" />
+      <inertia ixx="0.01683993" ixy="8.3902e-05" ixz="0.000597679" iyy="0.056579028" iyz="2.5134e-05" izz="0.064713601" />
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
+      <geometry>
+        <box size="0.23 0.18 0.1" />
+      </geometry>
+      <!-- <geometry>
+        <mesh filename="../meshes/trunk.dae" scale="1 1 1"/>
+      </geometry> -->
+      <material name="cheetah_material" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
+      <geometry>
+        <box size="0.23 0.18 0.1" />
+      </geometry>
+    </collision>
+  </link>
+  <!-- <joint name="imu_joint" type="fixed">
+    <parent link="trunk"/>
+    <child link="imu_link"/>
+    <origin rpy="0 0 0" xyz="0 0 0"/>
+  </joint>
+  <link name="imu_link">
+    <inertial>
+      <mass value="0.001"/>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <box size="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="red"/>
+    </visual> -->
+  <!-- <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <box size=".001 .001 .001"/>
+      </geometry>
+    </collision> 
+  </link> -->
+  <!--!!!!!!!!!!!! Front Left Leg !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!-->
+  <joint name="FL_hip_joint" type="revolute">
+    <axis xyz="1 0 0" />
+    <origin rpy="0 0 0" xyz="0.19 0.049 0.0" />
+    <parent link="base" />
+    <child link="FL_hip" />
+    <limit effort="18" lower="-1.6" upper="1.6" velocity="40" />
+  </joint>
+  <link name="FL_hip">
+    <material name="cheetah_material" />
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_abad.obj"/-->
+        <cylinder length="0.01" radius="0.0475" />
+      </geometry>
+      <origin rpy="0. 1.5708 -1.5708" xyz="-0.055 0.0 0.0" />
+    </visual>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_abad.obj"/-->
+        <cylinder length="0.06" radius="0.0425" />
+      </geometry>
+      <!--origin rpy="3.141592 0.0 1.5708" xyz="-0.055 0.0 0.0"/-->
+      <origin rpy="1.5708 0.0 0.0" xyz="0.0 0.0 0.0" />
+    </visual>
+    <collision name="capsule_FL_hip_0_body">
+      <origin xyz="-0.055 0.0 0.0" rpy="-3.141592653589793 1.5707926535897934 1.5707926535897934" />
+      <geometry>
+        <cylinder radius="0.0475" length="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "body", "source_prim_name": "capsule_FL_hip_0", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FL_hip_0_top_cap">
+      <origin xyz="-0.05500001836602552 -0.004999999999932538 -1.836602551673287e-08" rpy="-3.141592653589793 1.5707926535897934 1.5707926535897934" />
+      <geometry>
+        <sphere radius="0.0475" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "top_cap", "source_prim_name": "capsule_FL_hip_0", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FL_hip_0_bottom_cap">
+      <origin xyz="-0.05499998163397448 0.004999999999932538 1.836602551673287e-08" rpy="-3.141592653589793 1.5707926535897934 1.5707926535897934" />
+      <geometry>
+        <sphere radius="0.0475" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "bottom_cap", "source_prim_name": "capsule_FL_hip_0", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FL_hip_1_body">
+      <origin xyz="0.0 0.0 0.0" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <cylinder radius="0.0425" length="0.06" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "body", "source_prim_name": "capsule_FL_hip_1", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FL_hip_1_top_cap">
+      <origin xyz="0.0 -0.029999999999797612 -1.1019615310039722e-07" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <sphere radius="0.0425" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "top_cap", "source_prim_name": "capsule_FL_hip_1", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FL_hip_1_bottom_cap">
+      <origin xyz="0.0 0.029999999999797612 1.1019615310039722e-07" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <sphere radius="0.0425" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "bottom_cap", "source_prim_name": "capsule_FL_hip_1", "type": "Capsule"} -->
+    </collision>
+    <inertial>
+      <origin xyz="0.0 0.036 0.0" rpy="0 0 0" />
+      <mass value="0.54" />
+      <inertia ixx="0.000381" ixy="5.8e-05" ixz="4.5e-07" iyy="0.00056" iyz="9.5e-07" izz="0.000444" />
+    </inertial>
+  </link>
+  <!-- this link is only for collision -->
+  <joint name="FL_thigh_joint" type="revolute">
+    <axis xyz="0 -1 0" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.062 0.00" />
+    <parent link="FL_hip" />
+    <child link="FL_thigh" />
+    <limit effort="18" lower="-2.6" upper="2.6" velocity="40" />
+  </joint>
+  <link name="FL_thigh">
+    <material name="cheetah_material" />
+    <inertial>
+      <mass value="0.634" />
+      <origin xyz="0.0 0.016 -0.02" />
+      <inertia ixx="0.001983" ixy="0.000245" ixz="0.000013" iyy="0.002103" iyz="0.0000015" izz="0.000408" />
+    </inertial>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_upper_link.obj"/-->
+        <cylinder length="0.17" radius="0.015" />
+      </geometry>
+      <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 -0.105" />
+    </visual>
+    <collision name="capsule_FL_thigh_2_body">
+      <origin xyz="0.0 0.0 -0.105" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.015" length="0.17" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "body", "source_prim_name": "capsule_FL_thigh_2", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FL_thigh_2_top_cap">
+      <origin xyz="0.0 0.0 -0.01999999999999999" rpy="0 0 0" />
+      <geometry>
+        <sphere radius="0.015" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "top_cap", "source_prim_name": "capsule_FL_thigh_2", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FL_thigh_2_bottom_cap">
+      <origin xyz="0.0 0.0 -0.19" rpy="0 0 0" />
+      <geometry>
+        <sphere radius="0.015" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "bottom_cap", "source_prim_name": "capsule_FL_thigh_2", "type": "Capsule"} -->
+    </collision>
+  </link>
+  <joint name="FL_calf_joint" type="revolute">
+    <axis xyz="0 -1 0" />
+    <origin rpy="0.0 0 0.0" xyz="0.0 0.0 -0.209" />
+    <parent link="FL_thigh" />
+    <child link="FL_calf" />
+    <limit effort="26" lower="-2.6" upper="2.6" velocity="26" />
+  </joint>
+  <link name="FL_calf">
+    <material name="cheetah_material" />
+    <inertial>
+      <mass value="0.064" />
+      <origin xyz="0.0 0.0 -0.209" />
+      <inertia ixx="0.000245" ixy="0" ixz="0.0" iyy="0.000248" iyz="0" izz="0.000006" />
+    </inertial>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_lower_link.obj"/-->
+        <cylinder length="0.15" radius="0.01" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0.0" xyz="0.0 0.0 -0.095" />
+    </visual>
+    <collision name="capsule_FL_calf_3_body">
+      <origin xyz="0.0 0.0 -0.095" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <cylinder radius="0.01" length="0.15" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "body", "source_prim_name": "capsule_FL_calf_3", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FL_calf_3_top_cap">
+      <origin xyz="4.9019234480718136e-08 0.0 -0.169999999999984" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <sphere radius="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "top_cap", "source_prim_name": "capsule_FL_calf_3", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FL_calf_3_bottom_cap">
+      <origin xyz="-4.9019234480718136e-08 0.0 -0.02000000000001602" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <sphere radius="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "bottom_cap", "source_prim_name": "capsule_FL_calf_3", "type": "Capsule"} -->
+    </collision>
+  </link>
+  <!-- Adapter to Foot joint -->
+  <joint name="FL_foot_fixed" type="fixed">
+    <parent link="FL_calf" />
+    <child link="FL_foot" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 -0.19" />
+  </joint>
+  <link name="FL_foot">
+    <material name="cheetah_material" />
+    <visual>
+      <geometry>
+        <sphere radius="0.0175" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0.0" xyz="0.0 0.0 0.0" />
+    </visual>
+    <collision>
+      <geometry>
+        <!--mesh filename="meshes/mini_lower_link.obj"/-->
+        <sphere radius="0.0175" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0.0" xyz="0 0 0" />
+    </collision>
+    <inertial>
+      <origin xyz="0.0 0.0 0.0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="2.5e-05" ixy="0.0" ixz="0.0" iyy="2.5e-05" iyz="0.0" izz="2.5e-05" />
+    </inertial>
+  </link>
+  <!--!!!!!!!!!!!! Front Right Leg !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!-->
+  <!--!!!!Joint!!!!!!!!!!!!-->
+  <joint name="FR_hip_joint" type="revolute">
+    <axis xyz="1 0 0" />
+    <origin rpy="0 0 0" xyz="0.19 -0.049 0.0" />
+    <parent link="base" />
+    <child link="FR_hip" />
+    <limit effort="18" lower="-1.6" upper="1.6" velocity="40" />
+  </joint>
+  <link name="FR_hip">
+    <material name="cheetah_material" />
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_abad.obj"/-->
+        <cylinder length="0.01" radius="0.0475" />
+      </geometry>
+      <!--origin rpy="3.141592 0.0 1.5708" xyz="-0.055 0.0 0.0"/-->
+      <origin rpy="3.141592 1.5708 1.5708" xyz="-0.055 0.0 0.0" />
+    </visual>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_abad.obj"/-->
+        <cylinder length="0.06" radius="0.0425" />
+      </geometry>
+      <!--origin rpy="3.141592 0.0 1.5708" xyz="-0.055 0.0 0.0"/-->
+      <origin rpy="1.5708 0.0 0.0" xyz="0.0 0.0 0.0" />
+    </visual>
+    <collision name="capsule_FR_hip_4_body">
+      <origin xyz="-0.055 0.0 0.0" rpy="-6.535897930762885e-07 1.5707926535897934 -1.5707926535897934" />
+      <geometry>
+        <cylinder radius="0.0475" length="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "body", "source_prim_name": "capsule_FR_hip_4", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FR_hip_4_top_cap">
+      <origin xyz="-0.05499997836602552 -0.004999999999919466 1.8366025516728947e-08" rpy="-6.535897930762885e-07 1.5707926535897934 -1.5707926535897934" />
+      <geometry>
+        <sphere radius="0.0475" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "top_cap", "source_prim_name": "capsule_FR_hip_4", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FR_hip_4_bottom_cap">
+      <origin xyz="-0.05500002163397448 0.004999999999919466 -1.8366025516728947e-08" rpy="-6.535897930762885e-07 1.5707926535897934 -1.5707926535897934" />
+      <geometry>
+        <sphere radius="0.0475" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "bottom_cap", "source_prim_name": "capsule_FR_hip_4", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FR_hip_5_body">
+      <origin xyz="-0.055 0.0 0.0" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <cylinder radius="0.0425" length="0.06" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "body", "source_prim_name": "capsule_FR_hip_5", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FR_hip_5_top_cap">
+      <origin xyz="-0.055 -0.029999999999797612 -1.1019615310039722e-07" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <sphere radius="0.0425" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "top_cap", "source_prim_name": "capsule_FR_hip_5", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FR_hip_5_bottom_cap">
+      <origin xyz="-0.055 0.029999999999797612 1.1019615310039722e-07" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <sphere radius="0.0425" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "bottom_cap", "source_prim_name": "capsule_FR_hip_5", "type": "Capsule"} -->
+    </collision>
+    <inertial>
+      <origin xyz="0.0 0.036 0.0" rpy="0 0 0" />
+      <mass value="0.54" />
+      <inertia ixx="0.000381" ixy="5.8e-05" ixz="4.5e-07" iyy="0.00056" iyz="9.5e-07" izz="0.000444" />
+    </inertial>
+  </link>
+  <!-- this link is only for collision -->
+  <joint name="FR_thigh_joint" type="revolute">
+    <axis xyz="0 -1 0" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 -0.062 0.00" />
+    <parent link="FR_hip" />
+    <child link="FR_thigh" />
+    <limit effort="18" lower="-2.6" upper="2.6" velocity="40" />
+  </joint>
+  <link name="FR_thigh">
+    <material name="cheetah_material" />
+    <inertial>
+      <mass value="0.634" />
+      <origin xyz="0.0 0.016 -0.02" />
+      <inertia ixx="0.001983" ixy="0.000245" ixz="0.000013" iyy="0.002103" iyz="0.0000015" izz="0.000408" />
+    </inertial>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_upper_link.obj"/-->
+        <cylinder length="0.17" radius="0.015" />
+      </geometry>
+      <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 -0.105" />
+    </visual>
+    <collision name="capsule_FR_thigh_6_body">
+      <origin xyz="0.0 0.0 -0.105" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.015" length="0.17" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "body", "source_prim_name": "capsule_FR_thigh_6", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FR_thigh_6_top_cap">
+      <origin xyz="0.0 0.0 -0.01999999999999999" rpy="0 0 0" />
+      <geometry>
+        <sphere radius="0.015" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "top_cap", "source_prim_name": "capsule_FR_thigh_6", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FR_thigh_6_bottom_cap">
+      <origin xyz="0.0 0.0 -0.19" rpy="0 0 0" />
+      <geometry>
+        <sphere radius="0.015" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "bottom_cap", "source_prim_name": "capsule_FR_thigh_6", "type": "Capsule"} -->
+    </collision>
+  </link>
+  <joint name="FR_calf_joint" type="revolute">
+    <axis xyz="0 -1 0" />
+    <origin rpy="0.0 0 0.0" xyz="0.0 0.0 -0.209" />
+    <parent link="FR_thigh" />
+    <child link="FR_calf" />
+    <limit effort="26" lower="-2.6" upper="2.6" velocity="26" />
+  </joint>
+  <link name="FR_calf">
+    <material name="cheetah_material" />
+    <inertial>
+      <mass value="0.064" />
+      <origin xyz="0.0 0.0 -0.209" />
+      <inertia ixx="0.000245" ixy="0" ixz="0.0" iyy="0.000248" iyz="0" izz="0.000006" />
+    </inertial>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_lower_link.obj"/-->
+        <cylinder length="0.15" radius="0.01" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0.0" xyz="0.0 0.0 -0.095" />
+    </visual>
+    <collision name="capsule_FR_calf_7_body">
+      <origin xyz="0.0 0.0 -0.095" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <cylinder radius="0.01" length="0.15" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "body", "source_prim_name": "capsule_FR_calf_7", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FR_calf_7_top_cap">
+      <origin xyz="4.9019234480718136e-08 0.0 -0.169999999999984" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <sphere radius="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "top_cap", "source_prim_name": "capsule_FR_calf_7", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_FR_calf_7_bottom_cap">
+      <origin xyz="-4.9019234480718136e-08 0.0 -0.02000000000001602" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <sphere radius="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "bottom_cap", "source_prim_name": "capsule_FR_calf_7", "type": "Capsule"} -->
+    </collision>
+  </link>
+  <!-- Adapter to Foot joint -->
+  <joint name="FR_foot_fixed" type="fixed">
+    <parent link="FR_calf" />
+    <child link="FR_foot" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 -0.19" />
+  </joint>
+  <link name="FR_foot">
+    <material name="cheetah_material" />
+    <visual>
+      <geometry>
+        <sphere radius="0.0175" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0.0" xyz="0.0 0.0 0.0" />
+    </visual>
+    <collision>
+      <geometry>
+        <!--mesh filename="meshes/mini_lower_link.obj"/-->
+        <sphere radius="0.0175" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0" xyz="0.0 0.0 0" />
+    </collision>
+    <inertial>
+      <origin xyz="0.0 0.0 0.0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="2.5e-05" ixy="0.0" ixz="0.0" iyy="2.5e-05" iyz="0.0" izz="2.5e-05" />
+    </inertial>
+  </link>
+  <!--!!!!!!!!!!!! Hind Left Leg !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!-->
+  <joint name="RL_hip_joint" type="revolute">
+    <axis xyz="1 0 0" />
+    <origin rpy="0 0 0" xyz="-0.19 0.049 0.0" />
+    <parent link="base" />
+    <child link="RL_hip" />
+    <limit effort="18" lower="-1.6" upper="1.6" velocity="40" />
+  </joint>
+  <link name="RL_hip">
+    <material name="cheetah_material" />
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_abad.obj"/-->
+        <cylinder length="0.01" radius="0.0475" />
+      </geometry>
+      <!--origin rpy="3.141592 0.0 -1.5708" xyz="0.055 0.0 0.0"/-->
+      <origin rpy="3.141592 1.5708 -1.5708" xyz="0.055 0.0 0.0" />
+    </visual>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_abad.obj"/-->
+        <cylinder length="0.06" radius="0.0425" />
+      </geometry>
+      <!--origin rpy="3.141592 0.0 1.5708" xyz="-0.055 0.0 0.0"/-->
+      <origin rpy="1.5708 0.0 0.0" xyz="0.0 0.0 0.0" />
+    </visual>
+    <collision name="capsule_RL_hip_8_body">
+      <origin xyz="0.055 0.0 0.0" rpy="-6.535897930762885e-07 1.5707926535897934 1.5707926535897934" />
+      <geometry>
+        <cylinder radius="0.0475" length="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "body", "source_prim_name": "capsule_RL_hip_8", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RL_hip_8_top_cap">
+      <origin xyz="0.05500001509807655 0.004999999999943473 1.8366025516728947e-08" rpy="-6.535897930762885e-07 1.5707926535897934 1.5707926535897934" />
+      <geometry>
+        <sphere radius="0.0475" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "top_cap", "source_prim_name": "capsule_RL_hip_8", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RL_hip_8_bottom_cap">
+      <origin xyz="0.05499998490192345 -0.004999999999943473 -1.8366025516728947e-08" rpy="-6.535897930762885e-07 1.5707926535897934 1.5707926535897934" />
+      <geometry>
+        <sphere radius="0.0475" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "bottom_cap", "source_prim_name": "capsule_RL_hip_8", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RL_hip_9_body">
+      <origin xyz="0.0 0.0 0.0" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <cylinder radius="0.0425" length="0.06" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "body", "source_prim_name": "capsule_RL_hip_9", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RL_hip_9_top_cap">
+      <origin xyz="0.0 -0.029999999999797612 -1.1019615310039722e-07" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <sphere radius="0.0425" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "top_cap", "source_prim_name": "capsule_RL_hip_9", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RL_hip_9_bottom_cap">
+      <origin xyz="0.0 0.029999999999797612 1.1019615310039722e-07" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <sphere radius="0.0425" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "bottom_cap", "source_prim_name": "capsule_RL_hip_9", "type": "Capsule"} -->
+    </collision>
+    <inertial>
+      <origin xyz="0.0 0.036 0.0" rpy="0 0 0" />
+      <mass value="0.54" />
+      <inertia ixx="0.000381" ixy="5.8e-05" ixz="4.5e-07" iyy="0.00056" iyz="9.5e-07" izz="0.000444" />
+    </inertial>
+  </link>
+  <!-- this link is only for collision -->
+  <joint name="RL_thigh_joint" type="revolute">
+    <axis xyz="0 -1 0" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.062 0.00" />
+    <parent link="RL_hip" />
+    <child link="RL_thigh" />
+    <limit effort="18" lower="-2.6" upper="2.6" velocity="40" />
+  </joint>
+  <link name="RL_thigh">
+    <material name="cheetah_material" />
+    <inertial>
+      <mass value="0.634" />
+      <origin xyz="0.0 0.016 -0.02" />
+      <inertia ixx="0.001983" ixy="0.000245" ixz="0.000013" iyy="0.002103" iyz="0.0000015" izz="0.000408" />
+    </inertial>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_upper_link.obj"/-->
+        <cylinder length="0.17" radius="0.015" />
+      </geometry>
+      <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 -0.105" />
+    </visual>
+    <collision name="capsule_RL_thigh_10_body">
+      <origin xyz="0.0 0.0 -0.105" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.015" length="0.17" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "body", "source_prim_name": "capsule_RL_thigh_10", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RL_thigh_10_top_cap">
+      <origin xyz="0.0 0.0 -0.01999999999999999" rpy="0 0 0" />
+      <geometry>
+        <sphere radius="0.015" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "top_cap", "source_prim_name": "capsule_RL_thigh_10", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RL_thigh_10_bottom_cap">
+      <origin xyz="0.0 0.0 -0.19" rpy="0 0 0" />
+      <geometry>
+        <sphere radius="0.015" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "bottom_cap", "source_prim_name": "capsule_RL_thigh_10", "type": "Capsule"} -->
+    </collision>
+  </link>
+  <joint name="RL_calf_joint" type="revolute">
+    <axis xyz="0 -1 0" />
+    <origin rpy="0.0 0 0.0" xyz="0.0 0.0 -0.209" />
+    <parent link="RL_thigh" />
+    <child link="RL_calf" />
+    <limit effort="26" lower="-2.6" upper="2.6" velocity="26" />
+  </joint>
+  <link name="RL_calf">
+    <material name="cheetah_material" />
+    <inertial>
+      <mass value="0.064" />
+      <origin xyz="0.0 0.0 -0.209" />
+      <inertia ixx="0.000245" ixy="0" ixz="0.0" iyy="0.000248" iyz="0" izz="0.000006" />
+    </inertial>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_lower_link.obj"/-->
+        <cylinder length="0.15" radius="0.01" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0.0" xyz="0.0 0.0 -0.095" />
+    </visual>
+    <collision name="capsule_RL_calf_11_body">
+      <origin xyz="0.0 0.0 -0.095" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <cylinder radius="0.01" length="0.15" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "body", "source_prim_name": "capsule_RL_calf_11", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RL_calf_11_top_cap">
+      <origin xyz="4.9019234480718136e-08 0.0 -0.169999999999984" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <sphere radius="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "top_cap", "source_prim_name": "capsule_RL_calf_11", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RL_calf_11_bottom_cap">
+      <origin xyz="-4.9019234480718136e-08 0.0 -0.02000000000001602" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <sphere radius="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "bottom_cap", "source_prim_name": "capsule_RL_calf_11", "type": "Capsule"} -->
+    </collision>
+  </link>
+  <!-- Adapter to Foot joint -->
+  <joint name="RL_foot_fixed" type="fixed">
+    <parent link="RL_calf" />
+    <child link="RL_foot" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 -0.19" />
+  </joint>
+  <link name="RL_foot">
+    <material name="cheetah_material" />
+    <visual>
+      <geometry>
+        <sphere radius="0.0175" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0.0" xyz="0.0 0.0 0.0" />
+    </visual>
+    <collision>
+      <geometry>
+        <!--mesh filename="meshes/mini_lower_link.obj"/-->
+        <sphere radius="0.0175" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0" xyz="0.0 0.0 0" />
+    </collision>
+    <inertial>
+      <origin xyz="0.0 0.0 0.0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="2.5e-05" ixy="0.0" ixz="0.0" iyy="2.5e-05" iyz="0.0" izz="2.5e-05" />
+    </inertial>
+  </link>
+  <!--!!!!!!!!!!!! Hind Right Leg !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!-->
+  <joint name="RR_hip_joint" type="revolute">
+    <axis xyz="1 0 0" />
+    <origin rpy="0 0 0" xyz="-0.19 -0.049 0.0" />
+    <parent link="base" />
+    <child link="RR_hip" />
+    <limit effort="18" lower="-1.6" upper="1.6" velocity="40" />
+  </joint>
+  <link name="RR_hip">
+    <material name="cheetah_material" />
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_abad.obj"/-->
+        <cylinder length="0.01" radius="0.0475" />
+      </geometry>
+      <!--origin rpy="0.0 0.0 1.5708" xyz="0.055 0.0 0.0"/-->
+      <origin rpy="0.0 1.5708 1.5708" xyz="0.055 0.0 0.0" />
+    </visual>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_abad.obj"/-->
+        <cylinder length="0.06" radius="0.0425" />
+      </geometry>
+      <!--origin rpy="3.141592 0.0 1.5708" xyz="-0.055 0.0 0.0"/-->
+      <origin rpy="1.5708 0.0 0.0" xyz="0.0 0.0 0.0" />
+    </visual>
+    <collision name="capsule_RR_hip_12_body">
+      <origin xyz="0.055 0.0 0.0" rpy="-3.141592653589793 1.5707926535897934 -1.5707926535897934" />
+      <geometry>
+        <cylinder radius="0.0475" length="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "body", "source_prim_name": "capsule_RR_hip_12", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RR_hip_12_top_cap">
+      <origin xyz="0.05499998163397448 0.004999999999932538 -1.836602551673287e-08" rpy="-3.141592653589793 1.5707926535897934 -1.5707926535897934" />
+      <geometry>
+        <sphere radius="0.0475" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "top_cap", "source_prim_name": "capsule_RR_hip_12", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RR_hip_12_bottom_cap">
+      <origin xyz="0.05500001836602552 -0.004999999999932538 1.836602551673287e-08" rpy="-3.141592653589793 1.5707926535897934 -1.5707926535897934" />
+      <geometry>
+        <sphere radius="0.0475" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.01, "radius": 0.0475, "role": "bottom_cap", "source_prim_name": "capsule_RR_hip_12", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RR_hip_13_body">
+      <origin xyz="0.0 0.0 0.0" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <cylinder radius="0.0425" length="0.06" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "body", "source_prim_name": "capsule_RR_hip_13", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RR_hip_13_top_cap">
+      <origin xyz="0.0 -0.029999999999797612 -1.1019615310039722e-07" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <sphere radius="0.0425" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "top_cap", "source_prim_name": "capsule_RR_hip_13", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RR_hip_13_bottom_cap">
+      <origin xyz="0.0 0.029999999999797612 1.1019615310039722e-07" rpy="1.5708 0.0 0.0" />
+      <geometry>
+        <sphere radius="0.0425" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.06, "radius": 0.0425, "role": "bottom_cap", "source_prim_name": "capsule_RR_hip_13", "type": "Capsule"} -->
+    </collision>
+    <inertial>
+      <origin xyz="0.0 0.036 0.0" rpy="0 0 0" />
+      <mass value="0.54" />
+      <inertia ixx="0.000381" ixy="5.8e-05" ixz="4.5e-07" iyy="0.00056" iyz="9.5e-07" izz="0.000444" />
+    </inertial>
+  </link>
+  <!-- this link is only for collision -->
+  <joint name="RR_thigh_joint" type="revolute">
+    <axis xyz="0 -1 0" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 -0.062 0.00" />
+    <parent link="RR_hip" />
+    <child link="RR_thigh" />
+    <limit effort="18" lower="-2.6" upper="2.6" velocity="40" />
+  </joint>
+  <link name="RR_thigh">
+    <material name="cheetah_material" />
+    <inertial>
+      <mass value="0.634" />
+      <origin xyz="0.0 0.016 -0.02" />
+      <inertia ixx="0.001983" ixy="0.000245" ixz="0.000013" iyy="0.002103" iyz="0.0000015" izz="0.000408" />
+    </inertial>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_upper_link.obj"/-->
+        <cylinder length="0.17" radius="0.015" />
+      </geometry>
+      <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 -0.105" />
+    </visual>
+    <collision name="capsule_RR_thigh_14_body">
+      <origin xyz="0.0 0.0 -0.105" rpy="0 0 0" />
+      <geometry>
+        <cylinder radius="0.015" length="0.17" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "body", "source_prim_name": "capsule_RR_thigh_14", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RR_thigh_14_top_cap">
+      <origin xyz="0.0 0.0 -0.01999999999999999" rpy="0 0 0" />
+      <geometry>
+        <sphere radius="0.015" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "top_cap", "source_prim_name": "capsule_RR_thigh_14", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RR_thigh_14_bottom_cap">
+      <origin xyz="0.0 0.0 -0.19" rpy="0 0 0" />
+      <geometry>
+        <sphere radius="0.015" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.17, "radius": 0.015, "role": "bottom_cap", "source_prim_name": "capsule_RR_thigh_14", "type": "Capsule"} -->
+    </collision>
+  </link>
+  <joint name="RR_calf_joint" type="revolute">
+    <axis xyz="0 -1 0" />
+    <origin rpy="0.0 0 0.0" xyz="0.0 0.0 -0.209" />
+    <parent link="RR_thigh" />
+    <child link="RR_calf" />
+    <limit effort="26" lower="-2.6" upper="2.6" velocity="26" />
+  </joint>
+  <link name="RR_calf">
+    <material name="cheetah_material" />
+    <inertial>
+      <mass value="0.064" />
+      <origin xyz="0.0 0.0 -0.209" />
+      <inertia ixx="0.000245" ixy="0" ixz="0.0" iyy="0.000248" iyz="0" izz="0.000006" />
+    </inertial>
+    <visual>
+      <geometry>
+        <!--mesh filename="meshes/mini_lower_link.obj"/-->
+        <cylinder length="0.15" radius="0.01" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0.0" xyz="0.0 0.0 -0.095" />
+    </visual>
+    <collision name="capsule_RR_calf_15_body">
+      <origin xyz="0.0 0.0 -0.095" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <cylinder radius="0.01" length="0.15" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "body", "source_prim_name": "capsule_RR_calf_15", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RR_calf_15_top_cap">
+      <origin xyz="4.9019234480718136e-08 0.0 -0.169999999999984" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <sphere radius="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "top_cap", "source_prim_name": "capsule_RR_calf_15", "type": "Capsule"} -->
+    </collision>
+    <collision name="capsule_RR_calf_15_bottom_cap">
+      <origin xyz="-4.9019234480718136e-08 0.0 -0.02000000000001602" rpy="-3.141592653589793 6.535897930762885e-07 -3.141592653589793" />
+      <geometry>
+        <sphere radius="0.01" />
+      </geometry>
+      <!-- isaac:source_geometry {"axis": "Z", "height": 0.15, "radius": 0.01, "role": "bottom_cap", "source_prim_name": "capsule_RR_calf_15", "type": "Capsule"} -->
+    </collision>
+  </link>
+  <!-- Adapter to Foot joint -->
+  <joint name="RR_foot_fixed" type="fixed">
+    <parent link="RR_calf" />
+    <child link="RR_foot" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 -0.19" />
+  </joint>
+  <link name="RR_foot">
+    <material name="cheetah_material" />
+    <visual>
+      <geometry>
+        <sphere radius="0.0175" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0.0" xyz="0.0 0.0 0.0" />
+    </visual>
+    <collision>
+      <geometry>
+        <!--mesh filename="meshes/mini_lower_link.obj"/-->
+        <sphere radius="0.0175" />
+      </geometry>
+      <origin rpy="0.0 3.141592 0" xyz="0.0 0.0 0" />
+    </collision>
+    <inertial>
+      <origin xyz="0.0 0.0 0.0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="2.5e-05" ixy="0.0" ixz="0.0" iyy="2.5e-05" iyz="0.0" izz="2.5e-05" />
+    </inertial>
+  </link>
+</robot>
