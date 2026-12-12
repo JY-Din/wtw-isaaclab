@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# GPU job bridge queue and the jailed HOME (Isaac Sim, warp, CUDA caches)
+.sim/
+
+# Training outputs
+logs/
+runs/
+outputs/
+wandb/
+
+# Local Claude Code settings (machine-specific: plugin install, permissions)
+.claude/settings.local.json
+
+# Editors
+.vscode/
+.idea/
