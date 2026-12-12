@@ -161,7 +161,7 @@ Step-hook ordering inside `WtwLocomotionEnv` (mirrors `legged_robot.py`):
 
 * `_pre_physics_step(a)`: save `prev_base_*` and `prev_foot_velocities`; `actions = clip(a, ±10)`; `a_scaled = actions·0.25`, hips ×0.5.
 * `_apply_action()` (×4): `q* = q_default + lag.push(a_scaled)`; τ = actuator(q, q̇, q*, offsets) × strength, clipped; `set_joint_effort_target_index`.
-* `_get_dones()`: read sim state and cache base/foot quantities (observed gravity uses `gravity_vec`); callback (interval command resample with curriculum update, `step_contact_targets`, motor DR every 200 steps, gravity schedule); terminated = base contact > 1 N or z < 0.05; time_out = `episode_length_buf > max_episode_length`.
+* `_get_dones()`: read sim state and cache base/foot quantities (observed gravity uses `gravity_vec`); callback (interval command resample with curriculum update, `step_contact_targets`, motor DR every 201 steps, gravity schedule 401/397); terminated = base contact > 1 N or z < 0.05; time_out = `episode_length_buf > max_episode_length` (1001). All WTW step counts come from `WtwCfg.dt` (float32-rounded, see WTW_TRAINING_EXPLAINED §2 and §16.15), not from IsaacLab's `step_dt`.
 * `_get_rewards()`: WTW terms → ji22 combination → `episode_sums`, `command_sums`.
 * `_reset_idx(ids)`: WTW `reset_idx` (resample + curriculum, motor DR, joints `q_default·U(0.5,1.5)`, root pose/vel, buffers, lag reset, `gait_indices=0`, `extras["train/episode"]`), then `super()._reset_idx(ids)`.
 * `_get_observations()`: 70-d obs from **cached pre-reset base quantities and post-reset joint state** (WTW behavior) + noise + clip; priv obs; history update; then the last-action/target bookkeeping.

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wtw_isaaclab"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["torch", "numpy"]
+
+[tool.setuptools.packages.find]
+include = ["wtw_isaaclab*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+norecursedirs = ["third_party", ".sim", "logs"]
+markers = ["sim: needs Isaac Sim and a GPU (run through tools/gpu_bridge.py)"]

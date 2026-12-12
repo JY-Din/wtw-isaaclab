@@ -45,16 +45,16 @@ Every number below was read from the WTW source, not from memory, unless it is m
 |---|---|---|
 | Physics dt | 0.005 s | `Cfg.sim.dt` |
 | Decimation | 4 | `go1_config` |
-| Policy dt (`self.dt`) | 0.02 s (50 Hz) | `decimation * sim.dt` |
-| Episode length | 20 s, so `max_episode_length = ceil(20/0.02) = 1000`. Timeout fires when `episode_length_buf > 1000`, i.e. after 1001 steps | `Cfg.env.episode_length_s` |
-| Command resample | every 10 s = 500 steps (`episode_length_buf % 500 == 0`) and on reset | `commands.resampling_time` |
-| Motor strength and offset re-randomization | every 4 s = 200 steps (`episode_length_buf % 200 == 0`) and on reset | `domain_rand.rand_interval_s` |
-| Gravity re-randomization | every 8 s = 400 *global* steps. Reset to zero offset at `counter ≡ 396 (mod 400)`, so the offset is active 99% of the time | `gravity_rand_interval_s`, `gravity_impulse_duration` |
+| Policy dt (`self.dt`) | 0.019999999552965164 s, i.e. 0.02 s (50 Hz) rounded through float32: IsaacGym's `SimParams.dt` is a C `float`, so `sim_params.dt` reads back as 0.004999999888241291. The slightly short dt pushes every `ceil(seconds / dt)` count below up by one | `decimation * sim_params.dt` |
+| Episode length | 20 s, so `max_episode_length = ceil(20/dt) = 1001` (not 1000, because of the float32 dt). Timeout fires when `episode_length_buf > 1001`, i.e. after 1002 steps | `Cfg.env.episode_length_s` |
+| Command resample | every 10 s = 500 steps (`int(10/dt)` truncates, so still 500; `episode_length_buf % 500 == 0`) and on reset | `commands.resampling_time` |
+| Motor strength and offset re-randomization | every 4 s → `ceil(4/dt)` = 201 steps (`episode_length_buf % 201 == 0`) and on reset | `domain_rand.rand_interval_s` |
+| Gravity re-randomization | every 8 s → `ceil(8/dt)` = 401 *global* steps. Reset to zero offset at `counter ≡ ceil(401 × 0.99) = 397 (mod 401)`, so the offset is active 99% of the time | `gravity_rand_interval_s`, `gravity_impulse_duration` |
 | Rollout length | 24 policy steps per env per PPO iteration | `RunnerArgs.num_steps_per_env` |
 | Envs | 4000 (`go1_config`). The paper says 4096 | |
 | Samples per iteration | 4000 × 24 = 96,000 | |
 
-`init_at_random_ep_len=True`: at the start of `learn()`, every env's `episode_length_buf` is set to a random value in `[0, 1000)`. This staggers timeouts, command resampling, and dynamics re-randomization.
+`init_at_random_ep_len=True`: at the start of `learn()`, every env's `episode_length_buf` is set to a random value in `[0, 1001)` (`randint` up to `max_episode_length`). This staggers timeouts, command resampling, and dynamics re-randomization.
 
 ---
 
@@ -225,7 +225,7 @@ Clipped to ±100. All other `priv_observe_*` flags are False in `train.py` (`num
 
 ## 9. Rewards
 
-### 9.1 Active terms (`train.py` effective; every scale is multiplied by `dt = 0.02` in `_prepare_reward_function`)
+### 9.1 Active terms (`train.py` effective; every scale is multiplied by `dt ≈ 0.02` in `_prepare_reward_function`; the table rounds dt to 0.02)
 
 | term | formula (per env) | scale | ×dt |
 |---|---|---|---|
@@ -271,7 +271,7 @@ Each term also accumulates into `command_sums`. For the two contact terms the ac
 ## 10. Terminations, timeouts, bootstrapping
 
 * **Terminate** if ‖F_contact(base)‖ > 1 N (the current step only, not a history max), or if base z − measured_height < 0.05 m (`measure_heights=False`, so measured height = 0).
-* **Timeout** if `episode_length_buf > 1000`. `send_timeouts=True` exposes `time_outs`, and PPO adds `γ·V(s)·time_out` to the reward of timed-out transitions (bootstrapping).
+* **Timeout** if `episode_length_buf > 1001` (`max_episode_length`, see Section 2). `send_timeouts=True` exposes `time_outs`, and PPO adds `γ·V(s)·time_out` to the reward of timed-out transitions (bootstrapping).
 * `use_terminal_roll_pitch` is set in `train.py` but **not implemented** in `check_termination` (dead config).
 
 On reset (`reset_idx`): commands are resampled (with a curriculum update), motor strength and offset are re-randomized, the lag buffer is zeroed, `last_actions` and `last_last_actions` are zeroed, `feet_air_time = 0`, `gait_indices = 0`. Joints are set to `q_default × U(0.5, 1.5)` (per joint) with zero velocity. The root goes to the env origin + U(±0.2 m) in x and y, yaw U(±π), and **all 6 root velocities U(−0.5, 0.5)**.
@@ -287,9 +287,9 @@ Env origins: the trimesh terrain is 30 × 30 tiles of 5 m (150 m square, flat be
 | robot friction (all shapes, one value per env) | U[0.1, 3.0] | startup only (`randomize_rigids_after_start=False`) | ✔ |
 | robot restitution | U[0.0, 0.4] | startup only | ✔ |
 | added base mass | U[−1, 3] kg (`recomputeInertia=True`) | startup only | ✘ |
-| motor strength (one value per env, all joints) | U[0.9, 1.1] | reset + every 200 steps | ✘ |
-| motor offset (per joint) | U[−0.02, 0.02] rad | reset + every 200 steps | ✘ |
-| gravity offset (**global, all envs**) | U[−1, 1] m/s² per axis, added to (0, 0, −9.8) | every 400 global steps, cleared for the last 4 steps of each interval | ✘ |
+| motor strength (one value per env, all joints) | U[0.9, 1.1] | reset + every 201 steps | ✘ |
+| motor offset (per joint) | U[−0.02, 0.02] rad | reset + every 201 steps | ✘ |
+| gravity offset (**global, all envs**) | U[−1, 1] m/s² per axis, added to (0, 0, −9.8) | every 401 global steps, cleared for the last 4 steps of each interval | ✘ |
 | action latency | fixed 6 sim steps | always | ✘ |
 | ground | static = dynamic friction 1.0, restitution 0 | fixed | — |
 | observation noise | Section 6 | every step | — |
@@ -297,7 +297,7 @@ Env origins: the trimesh terrain is 30 × 30 tiles of 5 m (150 m square, flat be
 
 PhysX combines friction and restitution with the **average** rule by default, so the effective foot-ground friction is (μ_robot + 1)/2 ∈ [0.55, 2.0]. The port must use `average` on both materials.
 
-The *observed* gravity direction is the perturbed one: `gravity_vec = normalize(g_offset + (0,0,−9.8))`. Quirk: `_init_buffers` overwrites `gravity_vec` with (0, 0, −1) after the startup randomization, so for the first 400 steps the sim gravity is perturbed but the observed direction is not.
+The *observed* gravity direction is the perturbed one: `gravity_vec = normalize(g_offset + (0,0,−9.8))`. Quirk: `_init_buffers` overwrites `gravity_vec` with (0, 0, −1) after the startup randomization, so for the first 401 steps the sim gravity is perturbed but the observed direction is not.
 
 PhysX settings: TGS solver, 4 position and 0 velocity iterations, contact_offset 0.01, rest_offset 0, bounce threshold 0.5 m/s, max depenetration 1.0 m/s, `max_gpu_contact_pairs = 2^23`. Asset: no linear or angular damping, max velocities 1000, armature 0, thickness 0.01, `replace_cylinder_with_capsule=True`.
 
@@ -309,7 +309,7 @@ PhysX settings: TGS solver, 4 position and 0 velocity iterations, contact_offset
 * **Initialization.** `set_to(low, high)` gives weight 1 to every cell whose centroid lies inside the initial sampling ranges. Bin width in v_x and ω_z is 10/21 ≈ 0.476. Centroids inside [−1, 1] are {−0.952, −0.476, 0, 0.476, 0.952}, so 5 × 5 = 25 cells and `command_area = 25/441 = 0.0567`. This exactly matches the reference log at iteration 0.
 * **Sampling (on resample).** Each resampled env is assigned a category uniformly at random. A cell is drawn with probability ∝ weight, and the command is drawn uniformly inside that cell; 1-bin dimensions are uniform over their whole range. The gait transform, binary phases, and dead zone (Section 5.1) are applied afterwards.
 * **Update (before resampling).** For the envs being resampled in category k:
-  `task_reward[key] = command_sums[key] / ep_len` with `ep_len = min(1000, 500) = 500`, for key ∈ {tracking_lin_vel, tracking_ang_vel, tracking_contacts_shaped_force, tracking_contacts_shaped_vel}.
+  `task_reward[key] = command_sums[key] / ep_len` with `ep_len = min(1001, 500) = 500`, for key ∈ {tracking_lin_vel, tracking_ang_vel, tracking_contacts_shaped_force, tracking_contacts_shaped_vel}.
   Success means `task_reward[key] > threshold[key] × scale_dt[key]` for **all** keys, with thresholds lin 0.8, ang 0.7, force 0.9, vel 0.9.
   For each successful old cell, its weight += 0.2 (clipped to 1). Every cell within `local_range` = [0.55, 0.55, 0.55, 0.55, 0.35, 0.25, 0.25, 0.25, 0.25, 1, 1, 1, 1, 1, 1] in every dimension also gets += 0.2. In practice that is the 3 × 3 neighborhood in (v_x, ω_z).
   Resets triggered right after a 500-step resample see sums over only a few steps, so they fail and change nothing.
@@ -378,7 +378,7 @@ Every 400 iterations the full state dict is saved as `checkpoints/ac_weights_XXX
 
 ## 14. Reference learning curves (`pretrain-v0/metrics.pkl`)
 
-Episode sums are per reset batch, already multiplied by dt. For example, the maximum of `rew_tracking_lin_vel` per 1001-step episode is 20.0.
+Episode sums are per reset batch, already multiplied by dt. For example, the maximum of `rew_tracking_lin_vel` per 1002-step episode is about 20.0 (1002 × 1.0 × dt ≈ 20.04).
 
 | iteration | samples | rew_total | rew_tracking_lin_vel | rew_tracking_ang_vel | rew_contacts_force | rew_contacts_vel | area_trot | area_pronk | area_pace | area_bound | max cmd v_x | max cmd ω_z | adaptation_loss |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -425,8 +425,9 @@ Reading the table: tracking is learned within ~2k iterations. The curriculum sta
 7. `feet_slip` mutates `last_contacts`.
 8. Contact-reward `command_sums` add `scale_dt + rew`.
 9. Gait category labels `pace`/`bound` are physically swapped (logging only).
-10. Observed gravity direction = perturbed direction (with the 400-step startup quirk).
-11. Timeout uses `>` (1001-step episodes).
+10. Observed gravity direction = perturbed direction (with the 401-step startup quirk).
+11. Timeout uses `>` (1002-step episodes).
+15. Policy dt is float32-rounded (`0.019999999552965164` s), which sets the step counts in Section 2: episode limit 1001, motor DR every 201 steps, gravity every 401 / cleared at 397. The port computes these counts from `WtwCfg.dt`, never from IsaacLab's `step_dt` (exactly 0.02 s).
 12. Termination uses the current-step base contact force only.
 13. `init_at_random_ep_len=True`.
 14. Curriculum update on reset uses `ep_len = 500` even for short sums.
