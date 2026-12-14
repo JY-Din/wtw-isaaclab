@@ -13,6 +13,8 @@ from types import ModuleType, SimpleNamespace
 import numpy as np
 import torch
 
+from wtw_isaaclab.assets.specs import GO1
+
 WTW_ROOT = Path(os.environ.get("WTW_ROOT", Path(__file__).resolve().parents[2] / "third_party/walk-these-ways"))
 NET = WTW_ROOT / "resources/actuator_nets/unitree_go1.pt"
 
@@ -198,8 +200,7 @@ def random_inputs(env):
         return torch.randn(n, *shape, generator=rng)
 
     angles = env.cfg.init_state.default_joint_angles
-    default = torch.tensor([[angles[f"{leg}_{joint}_joint"] for leg in ("FR", "FL", "RR", "RL")
-                             for joint in ("hip", "thigh", "calf")]])
+    default = torch.tensor([[angles[name] for name in GO1.joint_names]])
     commands = rand(15)
     commands[:, 4] += 2
     forces = normal(17, 3)

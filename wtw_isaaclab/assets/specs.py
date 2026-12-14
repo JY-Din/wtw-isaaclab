@@ -10,8 +10,8 @@ import numpy as np
 from .urdf_tools import Inertial, _inertial
 
 DATA = Path(__file__).resolve().parent / "data"
-# WTW-QUIRK: the policy and gait clock use Go1's depth-first order for both robots.
-_LEGS = ("FR", "FL", "RR", "RL")
+# WTW policies use IsaacGym's sorted DFS order (ISSUE-012, go1_gym_deploy/envs/lcm_agent.py:64).
+_LEGS = ("FL", "FR", "RL", "RR")
 
 
 @dataclass(frozen=True)

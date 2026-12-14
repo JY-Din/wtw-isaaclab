@@ -1,4 +1,4 @@
-"""WTW contact schedule in FR, FL, RR, RL order."""
+"""WTW contact schedule in FL, FR, RL, RR order."""
 
 import math
 from typing import NamedTuple
@@ -10,7 +10,7 @@ from wtw_isaaclab.config.wtw_cfg import WtwCfg
 
 
 class ContactTargets(NamedTuple):
-    """Gait state and targets for N environments in FR, FL, RR, RL order.
+    """Gait state and targets for N environments in FL, FR, RL, RR order.
 
     Attributes:
         gait_indices: Global phase in cycles, shape (N,).

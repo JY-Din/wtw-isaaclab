@@ -20,7 +20,7 @@ These aren't bugs yet. They are the places where IsaacGym and IsaacLab are known
 
 | id | risk | test that settles it |
 |---|---|---|
-| RISK-01 | IsaacLab joint order is breadth-first; WTW needs `[FR, FL, RR, RL]` depth-first | **Confirmed and handled (S2a):** PhysX orders joints breadth-first and differently per robot (Go1 hips FR,FL,RR,RL first; Mini Cheetah FL,FR,RL,RR). `find_joints`/`find_bodies(..., preserve_order=True)` give canonical indices; `tests/sim/test_robot_assets.py` asserts the names in order |
+| RISK-01 | IsaacLab joint order is breadth-first; WTW needs IsaacGym's order | **Handled, but the target order was wrong until ISSUE-012:** PhysX orders joints breadth-first and differently per robot; `find_joints`/`find_bodies(..., preserve_order=True)` give canonical indices. The canonical order itself was `[FR, FL, RR, RL]` (the hardware order); WTW's policies use `[FL, FR, RL, RR]` (ISSUE-012) |
 | RISK-02 | IsaacLab 3.0 URDF importer merges all fixed joints and ignores `dont_collapse` (feet would vanish). **Confirmed** in Isaac Sim 6.2's `isaacsim.asset.importer.urdf/.../urdf_utils.py::merge_fixed_joints` (no `dont_collapse` handling) | `tests/unit/test_urdf_tools.py`, `scripts/inspect_assets.py` |
 | RISK-03 | Root velocity frame: IsaacGym root velocity = COM velocity; IsaacLab offers link and COM variants | parity test (ACCEPTANCE §2) |
 | RISK-04 | Actuator-net input sign and history semantics (WTW: `q − q* + offset`, history never reset) | golden unit test + standing test |
@@ -130,4 +130,54 @@ These aren't bugs yet. They are the places where IsaacGym and IsaacLab are known
 - Read back from PhysX: per-env (f, f, r) on every shape; base mass = default + payload, with inertia × mass ratio (RISK-13); scene gravity via `PhysxManager.get_physics_sim_view().get_gravity()` through counters 396-402 (clear at 397, sample at 401).
 - Physical effect: foot support = randomized total mass × 9.8 and × 8.8 under a +1 m/s² z offset, both within 3%.
 - Friction combine mode: robot friction 0 against ground 1.0 under a 3 m/s² sideways load holds within 2.9 cm (Go1) and 1.9 cm (Mini Cheetah). This rules out "min" and "multiply" (they would give 0 and a ~1.5 m slide) but cannot separate "average" from "max"; "max" applies only if one material requests it, and neither does. The test uses a test-only stiff PD stance to isolate sliding from leg deflection.
-- Open: the 4096-env check that per-env materials stay under PhysX's 64,000-material limit (Go1 has 17 shapes, Mini Cheetah 21; if the tensor API made one material per shape, 4096 envs would need 70-86 k). Deferred while another user's training occupies ~12 GB of the GPU.
+- Scale check (2026-12-13, jobs `20261213-121115-5473`, `20261213-121139-8388`): 4096 envs with full DR, 50 steps, both robots run with no PhysX error or material warning (Go1 17 shapes, Mini Cheetah 21; one material per shape would have meant 70-86 k > 64 k, so materials are evidently shared per value). Throughput with another job on the GPU: Go1 102 k, Mini Cheetah 91 k env-steps/s.
+
+## NOTE-S3: The released WTW policy was trained with a wider gravity range than WTW's public train.py        [2026-12-13]
+- `runs/gait-conditioned-agility/pretrain-v0/train/025417.456545/parameters.pkl` (the run behind the released policy and behind the R2 learning curves in ACCEPTANCE_METRICS §3) differs from WTW's `scripts/train.py` @ 0e7236b, and from our `go1_cfg()`, in exactly one field our config has: `domain_rand.gravity_range` [-2, 2] instead of [-1, 1]. Its other extra keys (terrain, camera, unused `priv_observe_*` flags, legacy `num_lin_vel_bins`) are never read by WTW's env code; observation sizes match (70 / 2 / 30-step history).
+- Decision: training defaults stay on WTW's code (`train.py`, ±1 m/s²), per AGENTS.md. `scripts/train.py --wtw_params <parameters.pkl>` reproduces the released run's config exactly, for learning-curve parity against R2; the parity evaluation of the released policy uses its own `parameters.pkl` like WTW's `play.py`.
+
+## ISSUE-012: Port used the hardware joint order; WTW's policies use IsaacGym's sorted order        [fixed 2026-12-13]
+- Found in: S3b, `scripts/eval_pretrained_wtw.py` (job of 2026-12-13, 256 envs, 20 s): WTW's released Go1 policy fails all 23 ACCEPTANCE §2 checks. Survival is 0 in every suite, and no env survives the 5 s settle window.
+- Symptom (`.sim/scratch/parity_probe.py`, 32 envs, trot 1 m/s):
+  - The robot rolls over sideways: mean |roll| is 1.0 rad before the fall, pitch 0.1 rad. Median time to fall is 1.4 s.
+  - The fall is the same with WTW's deploy PD gains (20 / 0.5) instead of the actuator net (1.5 s), without lag (1.2 s), and with a zero velocity command (1.3 s).
+  - With zero actions the robot stands for 3 s (roll 0.03 rad).
+- Ruled out before the root cause (each probe kept in `.sim/scratch/`):
+  - observation wiring: every obs slice equals an independent recomputation from raw sim state, within noise; the history is newest-last;
+  - kinematics (`fk_probe.py`): every body matches numpy URDF forward kinematics to 0.001 mm at 16 random poses, with correct per-joint signs;
+  - mass properties (`inertia_probe.py`): body masses, principal inertias and COMs equal the URDF. The base COM at 0 is WTW's own override, `props[0].com = com_displacements`;
+  - torque saturation: none at the 33.5 N·m limit.
+- Root cause: IsaacGym orders DOFs and bodies depth-first with sibling links sorted by name. For both robots that is `[FL, FR, RL, RR]`, the order every WTW policy reads and writes. The port used `[FR, FL, RR, RL]` (D7 in MIGRATION_PLAN, AGENTS.md), so the released policy got left and right swapped in its observations, its actions and its clock inputs. Evidence:
+  1. WTW's deploy code lists the policy joints as `FL, FR, RL, RR` (`go1_gym_deploy/envs/lcm_agent.py:64`) and remaps the hardware order with `joint_idxs = [3, 4, 5, 0, 1, 2, 9, 10, 11, 6, 7, 8]` (`go1_gym_deploy/utils/cheetah_state_estimator.py:55`).
+  2. WTW's raibert reward sets the nominal foot offsets `y = [+w/2, −w/2, +w/2, −w/2]`, so foot 0 is on the left. Its comment, "nominal positions: [FR, FL, RR, RL]" (`corl_rewards.py:168`), contradicts its own values, and it is the likely source of our mistake.
+  3. Decisive test (`.sim/scratch/order_probe.py`, 64 envs, 10 s): with only the Go1 spec order patched to `[FL, FR, RL, RR]` in-process, the released policy passes every §2 threshold:
+     - survival 1.0 in all suites;
+     - `vx_err` 0.067 (trot 1 m/s) and 0.070 (trot 2 m/s);
+     - `r_vxy` 0.935 (trot), 0.896 (pronk), 0.864 (bound), 0.794 (pace);
+     - `r_wz` 0.87;
+     - `r_cf` 0.95–0.97, `r_cv` 0.97–0.98;
+     - contact agreement 0.90–0.95.
+- Impact beyond the released policy:
+  - In our own training, the raibert heuristic rewarded crossed feet: it placed foot 0 (FR) at +y. All S3a runs used this wrong target.
+  - The gait *types* are unaffected: mirroring the order maps pronk, trot, bound and pace onto themselves, so WTW's swapped `pace`/`bound` category labels (WTW_TRAINING_EXPLAINED §5.2) stay as they were.
+- Fix (S4a): set the RobotSpec order to `[FL, FR, RL, RR]` for both robots, correct the order-stating comments and tests, and add regression tests: the order itself, raibert foot 0 on the left, and the released policy surviving a short trot in the sim suite. Docs corrected on 2026-12-13: AGENTS.md, MIGRATION_PLAN D7 and §6, ACCEPTANCE §1, WTW_TRAINING_EXPLAINED §3.1, §5.2 and §16.
+- Verified (Claude, 2026-12-13):
+  - `scripts/eval_pretrained_wtw.py --strict` (job `20261213-130547-29977`, 256 envs, 20 s) passes all 23 §2 checks:
+    - survival 1.0 in every suite;
+    - `vx_err` 0.068 (trot 1 m/s) and 0.068 (trot 2 m/s);
+    - `r_vxy` trot 0.952, pronk 0.907, bound 0.876, pace 0.806 (paper Table 4: 0.92 / 0.85 / 0.88 / 0.83; §2 uses fixed commands, not Table 4's in-distribution sampling);
+    - `r_wz` 0.886;
+    - `r_cf` 0.952–0.975, `r_cv` 0.967–0.980;
+    - contact agreement 0.901–0.946.
+  - Codex's run gave identical numbers.
+  - `play.py` shows a periodic 3 Hz trot tracking 1.5 m/s within about 0.1 m/s.
+  - 125 unit tests and 47 sim tests pass, including:
+    - `test_policy_order.py`: the order is read from WTW's deploy file; raibert scores 0 at the nominal stance and −4w²·|scale| when mirrored;
+    - `test_released_policy.py`: 16 envs, 3 s trot, survival 1.0, `r_vxy` ≥ 0.8.
+  - Short S4a training runs: the raibert penalty at iteration 5 fell from −6.68 to −2.33 (Go1) and from −4.65 to −1.23 (Mini Cheetah).
+
+## ISSUE-013: The forced-hang exit-status test timed out once in a full sim run        [open: monitoring]
+- Found in: S3b review, full `pytest tests/sim -m sim` (job `20261213-124423-24314`). `test_exit_status[hang]` hit its 180 s subprocess timeout, where the 10 s watchdog should have ended the child with exit 1. The other 45 tests passed.
+- Not reproduced: the same case passed 3 of 3 times alone (12 s each), and the full suite passed in the S3a review an hour earlier.
+- Root cause: unknown. `subprocess.run(..., timeout=180)` raises before the child's output is printed, so the failure left no evidence. Hypothesis to check: the child hung *before* the watchdog was armed (during Kit startup or the test body), for example the ISSUE-011 fork race in a different place.
+- Next step (S4a): make the test print the child's partial stdout/stderr on timeout, so the next occurrence shows where it hung.

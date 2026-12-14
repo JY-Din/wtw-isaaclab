@@ -52,7 +52,7 @@ def test_reproducible_merge_and_meshes(tmp_path, spec):
 ])
 def test_policy_order_and_limits(spec, effort, velocity):
     assert get_spec(spec.name) == spec
-    legs = ("FR", "FL", "RR", "RL")
+    legs = ("FL", "FR", "RL", "RR")
     assert spec.joint_names == tuple(f"{leg}_{part}_joint" for leg in legs for part in ("hip", "thigh", "calf"))
     assert spec.foot_names == tuple(f"{leg}_foot" for leg in legs)
     tree = ET.parse(spec.urdf)

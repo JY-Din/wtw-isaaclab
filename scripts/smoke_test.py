@@ -54,8 +54,13 @@ def main() -> None:
     args = parser.parse_args()
     args.headless = True
     sys.argv = [sys.argv[0]]  # ISSUE-007
+    from wtw_isaaclab.app_utils import arm_exit_watchdog
+
     with launch_simulation(SimulationCfg(device=args.device), args):
-        run(args)
+        try:
+            run(args)
+        finally:
+            arm_exit_watchdog()
 
 
 if __name__ == "__main__":

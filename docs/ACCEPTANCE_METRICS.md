@@ -26,7 +26,8 @@ The standard eval command, used unless stated otherwise, follows WTW `play.py`: 
 
 ## 1. Structural gates (must all pass, CPU + GPU tests)
 
-* Joint order `[FR_hip, FR_thigh, FR_calf, FL_…, RR_…, RL_…]` and foot order `[FR, FL, RR, RL]`, asserted from the live articulation.
+* Joint order `[FL_hip, FL_thigh, FL_calf, FR_…, RL_…, RR_…]` and foot order `[FL, FR, RL, RR]` (IsaacGym's order, ISSUE-012), asserted from the live articulation.
+* The released WTW policy survives a short trot in our env (regression gate for policy-order parity, ISSUE-012).
 * Go1: 17 bodies (base + 4 × hip/thigh/calf/foot), 12 joints. Total mass within 1% of 11.31 kg. Joint limits and effort equal to the URDF.
 * Obs 70, privileged 2, history 2100, action 12. Obs slices match WTW_TRAINING_EXPLAINED §6 (layout test with known states).
 * Golden unit tests vs the WTW source: curriculum (same seed gives identical samples and weights), gait clock, rewards, actuator-net torques, GAE.

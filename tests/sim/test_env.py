@@ -45,7 +45,7 @@ def test_step_and_efforts(env):
     assert env.observation_space.shape == (4, 70)
     assert env.state_space.shape == (4, 2)
     assert env.joint_names == list(env.spec.joint_names)
-    assert env.foot_names == [f"{leg}_foot" for leg in ("FR", "FL", "RR", "RL")]
+    assert env.foot_names == list(env.spec.foot_names)
     assert [env.contact_sensor.body_names[i] for i in env.sensor_ids.tolist()] == env.robot.body_names
     assert [env.robot.body_names[i] for i in env.termination_contact_indices.tolist()] == ["base"]
     assert len(env.penalised_contact_indices) == 8

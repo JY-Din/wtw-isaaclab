@@ -140,11 +140,11 @@ def _reward_raibert_heuristic(state: WtwState, cfg: WtwCfg) -> Tensor:
     width = c[:, 12:13] if cfg.commands.num_commands >= 13 else 0.3
     length = c[:, 13:14] if cfg.commands.num_commands >= 14 else 0.45
     front = c.new_tensor([1, 1, -1, -1])
-    right = c.new_tensor([1, -1, 1, -1])
+    left = c.new_tensor([1, -1, 1, -1])
     phase = (1 - state.foot_indices * 2).abs() - 0.5
     half_period = 0.5 / c[:, 4:5]
     x = front * (length / 2) + phase * c[:, :1] * half_period
-    y = right * (width / 2) + phase * (c[:, 2:3] * length / 2) * half_period * front
+    y = left * (width / 2) + phase * (c[:, 2:3] * length / 2) * half_period * front
     return (torch.stack((x, y), 2) - body[:, :, :2]).abs().square().sum((1, 2))
 
 

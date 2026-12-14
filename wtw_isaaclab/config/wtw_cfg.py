@@ -2,7 +2,8 @@
 
 import math
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
+from typing import get_args
 
 import numpy as np
 
@@ -428,3 +429,51 @@ def play_cfg(cfg: WtwCfg) -> WtwCfg:
     # DEVIATION: WTW's play script forces actuator_net because it only ships Go1's network.
     cfg.control.control_type = "P" if isinstance(cfg, _MiniCheetahCfg) else "actuator_net"
     return cfg
+
+
+def apply_params(cfg: WtwCfg, params: dict) -> tuple[WtwCfg, list[str]]:
+    """Apply WTW's Cfg mapping or a saved wtw_cfg.yaml to an independent copy.
+
+    Returns:
+        Updated configuration and sorted paths of unsupported fields.
+
+    Raises:
+        TypeError: An override has an incompatible type.
+    """
+    result = deepcopy(cfg)
+    ignored = []
+
+    def update(current, value, path, annotation=None):
+        if isinstance(value, (np.generic, np.ndarray)):
+            value = value.tolist()
+        if is_dataclass(current) or isinstance(current, dict):
+            target = vars(current) if is_dataclass(current) else current
+            hints = {f.name: f.type for f in fields(current)} if is_dataclass(current) else {}
+            if not isinstance(value, dict):
+                raise TypeError(f"{path} expects a mapping, got {type(value).__name__}")
+            for key, item in value.items():
+                child = f"{path}.{key}"
+                if key in target:
+                    target[key] = update(target[key], item, child, hints.get(key))
+                else:
+                    ignored.append(child)
+            return current
+        if type(current) is float and type(value) is int:
+            return float(value)
+        if type(current) is not type(value):
+            raise TypeError(f"{path} expects {type(current).__name__}, got {type(value).__name__}")
+        if isinstance(value, list):
+            # Contact lists may be empty, so use the declared element type.
+            (element_type,) = get_args(annotation)
+            sample = element_type()
+            return [update(sample, item, f"{path}[{i}]") for i, item in enumerate(value)]
+        return value
+
+    for name, section in params.items():
+        if name in vars(result):
+            update(getattr(result, name), section, name)
+        elif isinstance(section, dict):
+            ignored.extend(f"{name}.{key}" for key in section)
+        else:
+            ignored.append(name)
+    return result, sorted(ignored)

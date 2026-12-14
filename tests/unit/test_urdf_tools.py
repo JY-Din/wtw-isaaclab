@@ -13,7 +13,7 @@ from wtw_isaaclab.assets.urdf_tools import merge_fixed_joints
 ROBOTS = Path(__file__).resolve().parents[2] / "third_party/walk-these-ways/resources/robots"
 GO1 = ROBOTS / "go1/urdf/go1.urdf"
 MINI = ROBOTS / "mini_cheetah/urdf/mini_cheetah_simple.urdf"
-LEGS = ("FR", "FL", "RR", "RL")
+LEGS = ("FL", "FR", "RL", "RR")
 KEEP = ["*_foot_fixed"]
 
 

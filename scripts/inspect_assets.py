@@ -49,14 +49,19 @@ def main() -> int:
     args = parser.parse_args()
     args.headless = True
     sys.argv = [sys.argv[0]]  # ISSUE-007
+    from wtw_isaaclab.app_utils import arm_exit_watchdog
     from wtw_isaaclab.assets.specs import get_spec
 
     names = ("go1", "mini_cheetah") if args.robot == "all" else (args.robot,)
+
     with launch_simulation(SimulationCfg(device=args.device), args):
-        reports = {name: inspect_one(get_spec(name), args) for name in names}
-        if args.json:
-            args.json.write_text(json.dumps(reports, indent=2) + "\n")
-        return int(any(report["problems"] for report in reports.values()))
+        try:
+            reports = {name: inspect_one(get_spec(name), args) for name in names}
+            if args.json:
+                args.json.write_text(json.dumps(reports, indent=2) + "\n")
+            return int(any(report["problems"] for report in reports.values()))
+        finally:
+            arm_exit_watchdog()
 
 
 if __name__ == "__main__":

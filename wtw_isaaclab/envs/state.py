@@ -9,7 +9,7 @@ from wtw_isaaclab.config.wtw_cfg import WtwCfg
 
 @dataclass
 class WtwState:
-    """N environments, B bodies, P penalised bodies, legs FR, FL, RR, RL.
+    """N environments, B bodies, P penalised bodies, legs FL, FR, RL, RR.
 
     Each leg has hip, thigh, calf in that order. Commands are xy velocity
     (m/s), yaw rate (rad/s), height (m), frequency (Hz), four cycle fractions,

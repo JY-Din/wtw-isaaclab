@@ -62,18 +62,19 @@ Every number below was read from the WTW source, not from memory, unless it is m
 
 ### 3.1 Canonical ordering (critical for the port)
 
-IsaacGym orders DOFs and bodies **depth-first through the URDF**. For `go1.urdf` that gives:
+IsaacGym orders DOFs and bodies **depth-first with sibling links sorted by name**, not in the order the URDF lists them. `go1.urdf` lists the legs FR, FL, RR, RL, but IsaacGym (and therefore every WTW policy) uses:
 
 | idx | joint | idx | joint | idx | joint | idx | joint |
 |---|---|---|---|---|---|---|---|
-| 0 | FR_hip | 3 | FL_hip | 6 | RR_hip | 9 | RL_hip |
-| 1 | FR_thigh | 4 | FL_thigh | 7 | RR_thigh | 10 | RL_thigh |
-| 2 | FR_calf | 5 | FL_calf | 8 | RR_calf | 11 | RL_calf |
+| 0 | FL_hip | 3 | FR_hip | 6 | RL_hip | 9 | RR_hip |
+| 1 | FL_thigh | 4 | FR_thigh | 7 | RL_thigh | 10 | RR_thigh |
+| 2 | FL_calf | 5 | FR_calf | 8 | RL_calf | 11 | RR_calf |
 
-* **Feet** (bodies whose name contains `foot`), in body order: `[FR_foot, FL_foot, RR_foot, RL_foot]`.
-* `hip_scale_reduction` is applied to action indices `[0, 3, 6, 9]`.
+* **Feet** (bodies whose name contains `foot`), in body order: `[FL_foot, FR_foot, RL_foot, RR_foot]`.
+* Evidence (ISSUE-012): WTW's deploy code lists the policy joints as `FL, FR, RL, RR` (`go1_gym_deploy/envs/lcm_agent.py:64`) and remaps the robot's hardware order `FR, FL, RR, RL` with `joint_idxs = [3, 4, 5, 0, 1, 2, 9, 10, 11, 6, 7, 8]` (`utils/cheetah_state_estimator.py:55`). The raibert reward's nominal foot offsets `y = [+w/2, −w/2, +w/2, −w/2]` put foot 0 on the left; the comment above them in `corl_rewards.py:168` ("[FR, FL, RR, RL]") is wrong. The released policy walks in our env only in this order (all ACCEPTANCE §2 checks pass), and falls within ~1.5 s in the hardware order.
+* `mini_cheetah_simple.urdf` already lists `FL, FR, RL, RR`, so file order and sorted order agree for Mini Cheetah.
+* `hip_scale_reduction` is applied to action indices `[0, 3, 6, 9]` (hips in either order).
 * The gait-clock foot assignment (Section 5.2) uses foot indices 0..3 in this order.
-* The deploy stack (`go1_gym_deploy`) and the pretrained checkpoints assume this order.
 
 > **IsaacLab orders joints breadth-first by default** (all hips, then all thighs, then all calves). The port must resolve joints and feet by explicit name lists with `preserve_order=True` and keep the table above. A unit test enforces this.
 
@@ -161,7 +162,7 @@ After sampling, three post-processing steps run (in `_resample_commands`):
 
 ```
 g        ← (g + dt · f) mod 1                                # global phase, f = cmd[4]
-foot_idx = [g+θ₁+θ₂+θ₃, g+θ₂, g+θ₃, g+θ₁]   for feet [FR, FL, RR, RL]   (pacing_offset=False)
+foot_idx = [g+θ₁+θ₂+θ₃, g+θ₂, g+θ₃, g+θ₁]   for feet [FL, FR, RL, RR]   (pacing_offset=False)
 self.foot_indices = foot_idx mod 1                           # saved BEFORE the duration warp; rewards use this
 duration warp (d = cmd[8] = 0.5):  stance part [0,d) → [0,0.5), swing part (d,1) → (0.5,1)
                                    (identity when d = 0.5; modifies foot_idx in place)
@@ -171,14 +172,14 @@ desired_contact[i] = Φ(r)(1−Φ(r−0.5)) + Φ(r−1)(1−Φ(r−1.5)),  r = f
 
 `desired_contact ≈ 1` during stance (first half of the cycle) and ≈ 0 during swing, with smooth edges.
 
-**Naming quirk (keep it; document it).** With feet `[FR, FL, RR, RL]`:
+**Naming quirk (keep it; document it).** With feet `[FL, FR, RL, RR]` (the mirrored order gives the same gait types):
 
 | θ | commanded with | Feet in phase | Physical gait | WTW category label |
 |---|---|---|---|---|
 | (0, 0, 0) | — | all four | pronk | `pronk` ✔ |
-| (0.5, 0, 0) | θ₁ | FR+RL / FL+RR | trot | `trot` ✔ |
-| (0, 0.5, 0) | θ₂ | FR+FL / RR+RL | **bound** | `pace` ✘ |
-| (0, 0, 0.5) | θ₃ | FR+RR / FL+RL | **pace** | `bound` ✘ |
+| (0.5, 0, 0) | θ₁ | FL+RR / FR+RL | trot | `trot` ✔ |
+| (0, 0.5, 0) | θ₂ | FL+FR / RL+RR | **bound** | `pace` ✘ |
+| (0, 0, 0.5) | θ₃ | FL+RL / FR+RR | **pace** | `bound` ✘ |
 
 `scripts/play.py` labels them correctly: bounding = `[0, 0.5, 0]`, pacing = `[0, 0, 0.5]`. The curriculum *category* names in training logs (`command_area_pace`, `command_area_bound`) are swapped relative to the physical gaits. The port keeps WTW's labels so logs stay comparable, and documents the physical meaning.
 
@@ -416,7 +417,7 @@ Reading the table: tracking is learned within ~2k iterations. The curriculum sta
 
 ## 16. WTW behaviors the port must reproduce (with flags where useful)
 
-1. Joint and foot order `[FR, FL, RR, RL]` (Section 3.1).
+1. Joint and foot order `[FL, FR, RL, RR]`, IsaacGym's sorted order (Section 3.1, ISSUE-012).
 2. Lag buffer shifted every sim substep; zeroed on reset.
 3. Actuator-net error/velocity history **not** reset on episode reset.
 4. Observation history **not** reset per episode (`reset_history_on_episode_reset=False`).

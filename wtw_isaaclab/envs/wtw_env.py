@@ -73,7 +73,7 @@ class WtwLocomotionEnv(DirectRLEnv):
         return self.cfg.wtw.max_episode_length
 
     def _resolve_indices(self) -> None:
-        # WTW-QUIRK: depth-first FR, FL, RR, RL even when PhysX starts with FL.
+        # Resolve IsaacGym's sorted depth-first order explicitly across PhysX backends.
         joints, self.joint_names = self.robot.find_joints(self.spec.joint_names, preserve_order=True)
         feet, self.foot_names = self.robot.find_bodies(self.spec.foot_names, preserve_order=True)
         self.joint_ids = torch.tensor(joints, device=self.device, dtype=torch.int32)

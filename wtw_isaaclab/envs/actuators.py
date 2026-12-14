@@ -1,4 +1,4 @@
-"""Go1 substep actuation, with joints grouped by leg in FR, FL, RR, RL order."""
+"""Go1 substep actuation, with joints grouped by leg in FL, FR, RL, RR order."""
 
 from pathlib import Path
 

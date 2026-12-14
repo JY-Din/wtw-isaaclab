@@ -3,6 +3,7 @@
 import json
 import pickle
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
 
@@ -29,6 +30,7 @@ class Logger:
         self.run_dir.mkdir(parents=True, exist_ok=True)
         self.writer = SummaryWriter(str(self.run_dir / "tb"))
         self.samples = defaultdict(list)
+        self.on_summary: Callable[[dict], None] | None = None
 
     def store_metrics(self, prefix: str | None = None, **values):
         """Record scalar numbers or single-element tensors under an optional prefix."""
@@ -45,6 +47,8 @@ class Logger:
             self.writer.add_scalar(key, value, step)
         self.writer.flush()
         self.samples.clear()
+        if self.on_summary is not None:
+            self.on_summary(row)
 
     def save_params(self, **dicts):
         """Write named configuration dataclasses or mappings as YAML."""

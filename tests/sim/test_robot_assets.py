@@ -33,7 +33,7 @@ def test_robot_assets(spec):
         report = inspect_robot(robot, spec, path)
         assert report["filtered_pairs"] == sorted(spec.filtered_collision_pairs)
         assert check_robot(report, spec) == []
-        legs = ("FR", "FL", "RR", "RL")
+        legs = ("FL", "FR", "RL", "RR")
         parts = ("hip", "thigh", "calf")
         assert sorted(robot.body_names) == sorted(["base"] + [
             f"{leg}_{part}" for leg in legs for part in (*parts, "foot")
