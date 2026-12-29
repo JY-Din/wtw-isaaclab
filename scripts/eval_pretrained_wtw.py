@@ -1,4 +1,4 @@
-"""Measure ACCEPTANCE_METRICS §2 with the released WTW Go1 policy."""
+"""Measure ACCEPTANCE_METRICS §2 or the --final §4 reference with the released WTW Go1 policy."""
 
 from evaluate import main
 

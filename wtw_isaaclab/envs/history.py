@@ -56,13 +56,19 @@ class ObservationHistory:
         return self.obs_history
 
     def reset_idx(self, env_ids: Tensor) -> None:
-        """Clear selected rows only when a fresh history is explicitly needed.
+        """Clear selected rows without changing earlier update results or their views.
 
         Args:
-            env_ids: Environment indices of shape (K,) to zero in place.
+            env_ids: Environment indices of shape (K,) to clear. Empty leaves the buffer unchanged.
         """
-        # WTW-QUIRK: Training never calls this on episode resets, so history spans episodes.
-        self.obs_history[env_ids] = 0
+        # WTW-QUIRK: WTW training never clears rows. The port does so only
+        # when reset_history_on_episode_reset is enabled.
+        if not env_ids.numel():
+            return
+        # PPO still holds a view of the previous policy input until it stores the transition.
+        history = self.obs_history.clone()
+        history[env_ids] = 0
+        self.obs_history = history
 
     def reset(self) -> None:
         """Zero the full (N, H * D) buffer in place on a full environment reset."""

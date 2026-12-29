@@ -31,3 +31,35 @@ def test_history_rollover_and_resets():
             torch.testing.assert_close(buf.obs_history, wrapper.obs_history)
     buf.reset()
     torch.testing.assert_close(buf.obs_history, wrapper.reset()["obs_history"])
+
+
+def test_episode_reset_preserves_published_history():
+    buf = ObservationHistory(4, num_obs=2, num_observation_history=3)
+    for obs in torch.arange(1, 25, dtype=torch.float32).reshape(3, 4, 2):
+        published = buf.update(obs)
+    view = published[:3]
+    before = published.clone()
+    ids = torch.tensor([0, 2])
+    continuing = torch.tensor([1, 3])
+
+    buf.reset_idx(ids)
+    assert buf.obs_history is not published
+    assert torch.equal(published, before)
+    assert torch.equal(view, before[:3])
+    assert not buf.obs_history[ids].any()
+    assert torch.equal(buf.obs_history[continuing], before[continuing])
+
+    obs = torch.arange(25, 33, dtype=torch.float32).reshape(4, 2)
+    updated = buf.update(obs)
+    assert not updated[ids, :-2].any()
+    assert torch.equal(updated[continuing, :-2], before[continuing, 2:])
+    assert torch.equal(updated[:, -2:], obs)
+
+
+def test_empty_episode_reset_is_noop():
+    buf = ObservationHistory(2, num_obs=1, num_observation_history=2)
+    published = buf.update(torch.ones(2, 1))
+    before = published.clone()
+    buf.reset_idx(torch.empty(0, dtype=torch.long))
+    assert buf.obs_history is published
+    assert torch.equal(published, before)

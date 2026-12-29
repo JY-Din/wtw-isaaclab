@@ -10,20 +10,19 @@ from isaaclab.sim import SimulationCfg
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from wtw_isaaclab import ROBOT_NAMES, task_id  # noqa: E402
+
 
 def run(args) -> None:
     """Time policy steps including observation, reward and torque checks."""
     import gymnasium as gym
     import torch
 
-    import wtw_isaaclab  # noqa: F401
+    from wtw_isaaclab.config.scene import apply_scene_settings
 
-    robot = "Go1" if args.robot == "go1" else "MiniCheetah"
-    task = f"WTW-{robot}{'-Play' if args.play else ''}-v0"
+    task = task_id(args.robot, play=args.play)
     cfg = gym.envs.registration.load_env_creator(gym.spec(task).kwargs["env_cfg_entry_point"])()
-    cfg.scene.num_envs = args.num_envs
-    cfg.sim.device = args.device
-    cfg.seed = args.seed
+    apply_scene_settings(cfg, cfg.wtw, device=args.device, seed=args.seed, num_envs=args.num_envs)
     with gym.make(task, cfg=cfg) as wrapped, torch.inference_mode():
         env = wrapped.unwrapped
         wrapped.reset()
@@ -45,7 +44,7 @@ def run(args) -> None:
 def main() -> None:
     """Start headless Kit after consuming script arguments."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--robot", choices=("go1", "mini_cheetah"), default="go1")
+    parser.add_argument("--robot", choices=tuple(ROBOT_NAMES), default="go1")
     parser.add_argument("--play", action="store_true")
     parser.add_argument("--num_envs", type=int, default=64)
     parser.add_argument("--steps", type=int, default=200)
@@ -54,9 +53,9 @@ def main() -> None:
     args = parser.parse_args()
     args.headless = True
     sys.argv = [sys.argv[0]]  # ISSUE-007
-    from wtw_isaaclab.app_utils import arm_exit_watchdog
+    from wtw_isaaclab.app_utils import add_kit_args, arm_exit_watchdog
 
-    with launch_simulation(SimulationCfg(device=args.device), args):
+    with launch_simulation(SimulationCfg(device=args.device), add_kit_args(args)):
         try:
             run(args)
         finally:

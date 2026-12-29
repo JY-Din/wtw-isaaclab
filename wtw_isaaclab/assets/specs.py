@@ -10,7 +10,7 @@ import numpy as np
 from .urdf_tools import Inertial, _inertial
 
 DATA = Path(__file__).resolve().parent / "data"
-# WTW policies use IsaacGym's sorted DFS order (ISSUE-012, go1_gym_deploy/envs/lcm_agent.py:64).
+# WTW-QUIRK: WTW policies use IsaacGym's sorted DFS order (ISSUE-012, go1_gym_deploy/envs/lcm_agent.py:64).
 _LEGS = ("FL", "FR", "RL", "RR")
 
 
@@ -30,6 +30,8 @@ class RobotSpec:
 
 
 GO1 = RobotSpec("go1", DATA / "go1/urdf/go1_wtw.urdf", actuator_net=DATA / "actuator_nets/unitree_go1.pt")
+# GO2-REF: scripts/train.py:32 and go2_gym/envs/base/legged_robot.py:1239 train Go2 with Go1's network.
+GO2 = RobotSpec("go2", DATA / "go2/urdf/go2_wtw.urdf", actuator_net=DATA / "actuator_nets/unitree_go1.pt")
 MINI_CHEETAH = RobotSpec(
     "mini_cheetah", DATA / "mini_cheetah/urdf/mini_cheetah_simple_wtw.urdf",
     # DEVIATION: capsule sizing makes opposing hips overlap at every pose (ISSUE-010).
@@ -39,7 +41,7 @@ MINI_CHEETAH = RobotSpec(
 
 def get_spec(name: str) -> RobotSpec:
     """Look up a robot by its CLI name."""
-    return {spec.name: spec for spec in (GO1, MINI_CHEETAH)}[name]
+    return {spec.name: spec for spec in (GO1, MINI_CHEETAH, GO2)}[name]
 
 
 def urdf_joint_limits(spec: RobotSpec) -> dict[str, np.ndarray]:

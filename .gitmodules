@@ -5,3 +5,6 @@
 	path = third_party/IsaacLab
 	url = https://github.com/isaac-sim/IsaacLab.git
 	shallow = true
+[submodule "third_party/walk-these-ways-go2"]
+	path = third_party/walk-these-ways-go2
+	url = https://github.com/Teddy-Liao/walk-these-ways-go2.git

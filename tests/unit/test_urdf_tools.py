@@ -2,19 +2,22 @@
 
 import json
 import xml.etree.ElementTree as ET
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from wtw_isaaclab.assets.specs import DATA
 from wtw_isaaclab.assets.urdf_tools import merge_fixed_joints
 
 ROBOTS = Path(__file__).resolve().parents[2] / "third_party/walk-these-ways/resources/robots"
 GO1 = ROBOTS / "go1/urdf/go1.urdf"
 MINI = ROBOTS / "mini_cheetah/urdf/mini_cheetah_simple.urdf"
+GO2 = DATA / "go2/urdf/go2.urdf"
 LEGS = ("FL", "FR", "RL", "RR")
 KEEP = ["*_foot_fixed"]
+GO2_KEEP = ["Head_upper_joint", "Head_lower_joint", "*_foot_joint"]
 
 
 def _pose(element):
@@ -129,6 +132,29 @@ def test_mini_feet_and_commented_meshes(tmp_path):
     assert all(not path.exists() for path in report.missing_meshes)
 
 
+def test_go2_topology_and_mass(tmp_path):
+    output = tmp_path / "go2.urdf"
+    report = merge_fixed_joints(GO2, output, GO2_KEEP)
+    before, after = ET.parse(GO2), ET.parse(output)
+    assert len(after.findall("link")) == 19
+    assert {link.get("name") for link in after.findall("link")} == {"base", "Head_upper", "Head_lower"} | {
+        f"{leg}_{part}" for leg in LEGS for part in ("hip", "thigh", "calf", "foot")
+    }
+    keep = {joint.get("name") for joint in before.findall("joint[@dont_collapse='true']")}
+    assert {joint.get("name") for joint in after.findall("joint[@type='fixed']")} == keep
+    assert not report.missing_meshes
+    _check_mass(GO2, output, report)
+    assert report.total_mass == pytest.approx(15.019, rel=1e-6)
+    # Compare the original boxes and spheres separately from the new capsule end caps.
+    for link in before.findall("link"):
+        for collision in link.findall("collision"):
+            shape = collision.find("geometry")[0]
+            if shape.tag in ("box", "sphere"):
+                new, = after.findall(f"link[@name='{link.get('name')}']/collision")
+                assert new.find(f"geometry/{shape.tag}").attrib == shape.attrib
+                np.testing.assert_allclose(_pose(new), _pose(collision))
+
+
 def _groups(root):
     """Group direct comment children by link, original type and source prim name."""
     groups = defaultdict(dict)
@@ -150,18 +176,32 @@ def _groups(root):
     return groups
 
 
-@pytest.mark.parametrize("source,count", [(GO1, 4), (MINI, 16)])
-def test_capsule_groups(tmp_path, source, count):
+@pytest.mark.parametrize("source,keep,count", [(GO1, KEEP, 4), (MINI, KEEP, 16), (GO2, GO2_KEEP, 17)])
+def test_capsule_groups(tmp_path, source, keep, count):
     output = tmp_path / "capsules.urdf"
-    report = merge_fixed_joints(source, output, KEEP)
+    report = merge_fixed_joints(source, output, keep)
     root = ET.parse(output, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
     original = ET.parse(source)
     groups = _groups(root)
     assert len(groups) == report.capsules_created == count
     assert len(root.findall("link/collision/geometry/cylinder")) == count
+    if source == GO2:
+        counts = Counter(link for link, _, _ in groups)
+        assert counts["Head_upper"] == 1
+        for leg in LEGS:
+            assert counts[f"{leg}_hip"] == 1
+            assert counts[f"{leg}_calf"] == 3
+    incoming = {j.find("child").get("link"): j for j in original.findall("joint")}
     cylinders = [(link.get("name"), col) for link in original.findall("link")
                  for col in link.findall("collision") if col.find("geometry/cylinder") is not None]
     for ((link, kind, name), parts), (expected_link, col) in zip(groups.items(), cylinders, strict=True):
+        # Express cylinders on collapsed links in the surviving body's frame.
+        pose = _pose(col)
+        while expected_link not in report.links:
+            joint = incoming[expected_link]
+            assert joint.get("type") == "fixed"
+            pose = _pose(joint) @ pose
+            expected_link = joint.find("parent").get("link")
         assert (link, kind) == (expected_link, "Capsule")
         assert set(parts) == {"body", "top_cap", "bottom_cap"}
         cylinder = col.find("geometry/cylinder")
@@ -175,7 +215,7 @@ def test_capsule_groups(tmp_path, source, count):
                 assert float(shape.get("length")) == height
             shift = np.eye(4)
             shift[2, 3] = sign * height / 2
-            np.testing.assert_allclose(_pose(part), _pose(col) @ shift, atol=1e-14)
+            np.testing.assert_allclose(_pose(part), pose @ shift, atol=1e-14)
     path = "link/visual/geometry/cylinder"
     assert [v.attrib for v in root.findall(path)] == [v.attrib for v in original.findall(path)]
 

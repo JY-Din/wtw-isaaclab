@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -13,7 +14,10 @@ from isaaclab.assets import Articulation, ArticulationCfg
 from isaaclab.sim.converters import UrdfConverter, UrdfConverterCfg
 from pxr import PhysxSchema, Usd
 
+from wtw_isaaclab.config.wtw_cfg import PhysxCfg
+
 from .specs import RobotSpec, urdf_body_inertials, urdf_joint_limits
+from .usd_cache import cached_usd
 from .usd_tools import collider_summary, filter_collision_pairs, filtered_pairs, rebuild_capsules
 
 _TOOL_VERSION = "2"
@@ -35,22 +39,17 @@ def build_robot_usd(spec: RobotSpec, *, cache_dir: Path | None = None, force: bo
     key.update(json.dumps(spec.filtered_collision_pairs).encode())
     root = cache_dir or Path(os.getenv("WTW_ISAACLAB_CACHE") or _DEFAULT_CACHE)
     folder = root.resolve() / key.hexdigest()
-    stamp = folder / "stamp.json"
-    if not force and stamp.exists():
-        saved = json.loads(stamp.read_text())
-        path = folder / saved["file"]
-        if saved["key"] == key.hexdigest() and path.is_file():
-            return path
 
-    stamp.unlink(missing_ok=True)
-    cfg = UrdfConverterCfg(
-        asset_path=str(spec.urdf), usd_dir=str(folder), force_usd_conversion=True, **settings
-    )
-    path = Path(UrdfConverter(cfg).usd_path)
-    rebuild_capsules(path)
-    filter_collision_pairs(path, spec.filtered_collision_pairs)
-    stamp.write_text(json.dumps(dict(key=key.hexdigest(), file=str(path.relative_to(folder)))))
-    return path
+    def convert(staging: Path) -> Path:
+        cfg = UrdfConverterCfg(
+            asset_path=str(spec.urdf), usd_dir=str(staging), force_usd_conversion=True, **settings
+        )
+        path = Path(UrdfConverter(cfg).usd_path)
+        rebuild_capsules(path)
+        filter_collision_pairs(path, spec.filtered_collision_pairs)
+        return path
+
+    return cached_usd(folder, convert, force=force)
 
 
 def robot_articulation_cfg(
@@ -74,18 +73,24 @@ def robot_articulation_cfg(
         joint_velocity_limit=velocity,
     )
     # WTW-QUIRK: retain WTW's undamped bodies, contact offsets and 4/0 solver iterations.
+    physics = PhysxCfg()
     return ArticulationCfg(
         prim_path=prim_path,
         spawn=sim.UsdFileCfg(
             usd_path=str(usd_path), activate_contact_sensors=True,
             rigid_props=sim.RigidBodyPropertiesCfg(
                 disable_gravity=False, linear_damping=0.0, angular_damping=0.0,
-                max_linear_velocity=1000.0, max_angular_velocity=1000.0, max_depenetration_velocity=1.0,
+                max_linear_velocity=1000.0, max_depenetration_velocity=physics.max_depenetration_velocity,
+                # IsaacGym specifies 1000 rad/s. IsaacLab authors deg/s at spawn.
+                max_angular_velocity=math.degrees(1000.0),
             ),
             articulation_props=sim.ArticulationRootPropertiesCfg(
-                enabled_self_collisions=True, solver_position_iteration_count=4, solver_velocity_iteration_count=0,
+                enabled_self_collisions=True, solver_position_iteration_count=physics.num_position_iterations,
+                solver_velocity_iteration_count=physics.num_velocity_iterations,
             ),
-            collision_props=sim.CollisionPropertiesCfg(contact_offset=0.01, rest_offset=0.0),
+            collision_props=sim.CollisionPropertiesCfg(
+                contact_offset=physics.contact_offset, rest_offset=physics.rest_offset,
+            ),
         ),
         init_state=ArticulationCfg.InitialStateCfg(
             pos=init_pos, rot=(0.0, 0.0, 0.0, 1.0), joint_pos=default_joint_angles, joint_vel={".*": 0.0},

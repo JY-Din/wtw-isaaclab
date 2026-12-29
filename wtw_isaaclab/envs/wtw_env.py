@@ -11,23 +11,34 @@ from pxr import Gf, Usd, UsdGeom, UsdPhysics
 from torch import Tensor
 
 from wtw_isaaclab.assets.specs import get_spec, match_bodies, urdf_joint_limits
+from wtw_isaaclab.config.wtw_cfg import validate_observation_layout, validate_physics
 
 from .actuators import ActuatorNetGo1, LagBuffer, compute_torques
 from .commands import CommandManager, resampling_env_ids
 from .domain_rand import gravity_direction, gravity_events, material_table, scaled_inertia, total_gravity
-from .gait import step_contact_targets
+from .gait import ContactTargets, step_contact_targets
 from .history import ObservationHistory
 from .math_utils import quat_from_angle_axis, quat_rotate_inverse
 from .observations import compute_observations
-from .rewards import RewardManager
+from .rewards import RewardManager, soft_position_limits
 from .state import WtwState, time_outs
 from .wtw_env_cfg import WtwEnvCfg
 
 
 class WtwLocomotionEnv(DirectRLEnv):
-    """Train either quadruped using WTW's canonical joint and foot order."""
+    """Train either quadruped using WTW's canonical joint and foot order.
+
+    With health metrics enabled, extras["train/health_step"] gives each
+    scaled rew_<term> averaged over training environments on this step.
+    extras["train/health_reset"] exists only on steps with resets.
+    It holds their count, length_sum in policy steps and the sum of each
+    rew_<term> over the completed episodes. The legacy train/episode
+    summary persists until the next reset.
+    """
 
     cfg: WtwEnvCfg
+    # DEVIATION: the runner can disable the additional reward reductions.
+    health_metrics: bool = True
 
     def _setup_scene(self) -> None:
         # Use the scene's default physics material on an offline, infinite plane.
@@ -43,6 +54,11 @@ class WtwLocomotionEnv(DirectRLEnv):
         UsdPhysics.MassAPI.Apply(base).CreateCenterOfMassAttr().Set(Gf.Vec3f(0.0))
 
     def __init__(self, cfg: WtwEnvCfg, render_mode: str | None = None, **kwargs):
+        validate_observation_layout(
+            cfg.wtw, observation_space=cfg.observation_space, state_space=cfg.state_space,
+            action_space=cfg.action_space, compute_final_obs=cfg.compute_final_obs,
+        )
+        validate_physics(cfg.wtw, cfg.sim)
         dr = cfg.wtw.domain_rand
         if dr.randomize_rigids_after_start:
             raise NotImplementedError("randomize_rigids_after_start would exceed PhysX's 64,000-material limit")
@@ -109,9 +125,7 @@ class WtwLocomotionEnv(DirectRLEnv):
         limits = urdf_joint_limits(self.spec)
         self.torque_limits = self.actions.new_tensor(limits["effort"])
         low, high = (self.actions.new_tensor(limits[k]) for k in ("lower", "upper"))
-        mid = (low + high) / 2
-        radius = (high - low) * cfg.rewards.soft_dof_pos_limit / 2
-        self.dof_pos_limits = torch.stack((mid - radius, mid + radius), 1)
+        self.dof_pos_limits = soft_position_limits(low, high, cfg.rewards.soft_dof_pos_limit)
         self.default_dof_pos = self.actions.new_tensor([[cfg.init_state.default_joint_angles[k]
                                                         for k in self.joint_names]])
         self.last_actions = torch.zeros_like(self.actions)
@@ -124,10 +138,7 @@ class WtwLocomotionEnv(DirectRLEnv):
         self.last_root_vel = torch.zeros(n, 6, device=device)
         self.last_contacts = torch.zeros(n, 4, dtype=torch.bool, device=device)
         self.feet_air_time = torch.zeros(n, 4, device=device)
-        self.gait_indices = torch.zeros(n, device=device)
-        self.clock_inputs = torch.zeros(n, 4, device=device)
-        self.foot_indices = torch.zeros_like(self.clock_inputs)
-        self.desired_contact_states = torch.zeros_like(self.clock_inputs)
+        self._set_contact_targets(ContactTargets.initial(torch.zeros(n, device=device)))
         self.motor_strengths = torch.ones_like(self.actions)
         self.motor_offsets = torch.zeros_like(self.actions)
         self.Kp_factors = torch.ones_like(self.actions)
@@ -137,6 +148,7 @@ class WtwLocomotionEnv(DirectRLEnv):
         self.restitutions = torch.zeros(n, 4, device=device)
         self.gravities = torch.zeros(n, 3, device=device)
         self.gravity_vec = torch.empty_like(self.gravities)
+        self._gravity_trace: Tensor | None = None
         self._randomize_rigid_body_props()
         self._set_gravity()
         # WTW-QUIRK: _init_buffers resets gravity_vec after _create_envs randomized gravity,
@@ -148,6 +160,11 @@ class WtwLocomotionEnv(DirectRLEnv):
     def _state(self) -> WtwState:
         """Share current tensor references with the simulator-independent functions."""
         return WtwState(**{f.name: getattr(self, f.name) for f in fields(WtwState)})
+
+    def _set_contact_targets(self, targets: ContactTargets) -> None:
+        self._contact_targets = targets
+        for name, value in targets._asdict().items():
+            setattr(self, name, value)
 
     def _read_joints(self) -> None:
         self.dof_pos = self.robot.data.joint_pos.torch[:, self.joint_ids]
@@ -191,9 +208,9 @@ class WtwLocomotionEnv(DirectRLEnv):
         # DEVIATION: _teleport_robots not ported; robots on an infinite plane never reach a terrain edge.
         ids = resampling_env_ids(self.episode_length_buf, self.wtw)
         self.command_manager.resample(ids, self.command_sums)
-        targets = step_contact_targets(self.gait_indices, self.commands, self.wtw, self.dt)
-        for name, value in targets._asdict().items():
-            setattr(self, name, value)
+        self._set_contact_targets(step_contact_targets(
+            self.gait_indices, self.commands, self.wtw, self.dt, previous=self._contact_targets
+        ))
         self._randomize_dof_props((self.episode_length_buf % self.wtw.rand_interval == 0).nonzero().flatten())
         self._update_gravity()
         # WTW-QUIRK: current-step forces only. Roll/pitch is never checked.
@@ -205,7 +222,18 @@ class WtwLocomotionEnv(DirectRLEnv):
 
     def _get_rewards(self) -> Tensor:
         state = self._state()
-        reward = self.reward_manager.compute_reward(state, self.reset_terminated & ~self.reset_time_outs)
+        # DEVIATION: extras persists, so expire only the fresh reset statistics
+        # before IsaacLab decides whether to call _reset_idx on this step.
+        self.extras.pop("train/health_reset", None)
+        step_means = {} if self.health_metrics else None
+        if step_means is None:
+            self.extras.pop("train/health_step", None)
+        else:
+            self.extras["train/health_step"] = step_means
+        reward = self.reward_manager.compute_reward(
+            state, self.reset_terminated & ~self.reset_time_outs,
+            step_means=step_means, num_train_envs=self.num_train_envs,
+        )
         # WTW-QUIRK: feet_slip replaces this filter even on the terminal step.
         self.last_contacts = state.last_contacts
         return reward
@@ -263,8 +291,41 @@ class WtwLocomotionEnv(DirectRLEnv):
         self.gravity_vec[:] = gravity_direction(total)
         PhysxManager.set_gravity(tuple(total.tolist()))
 
+    def set_gravity_trace(self, trace: Tensor | None) -> None:
+        """Override global gravity for evaluation or resume WTW's schedule.
+
+        Args:
+            trace: Offsets in m/s² of shape (steps, 3), starting with the next
+                policy step. Hold the last row until cleared with None.
+        """
+        # DEVIATION: evaluation alone replays seeded offsets relative to rollout start.
+        if trace is None:
+            if self._gravity_trace is not None:
+                self._gravity_trace = None
+                self._set_gravity(self._saved_gravity)
+                # Preserve the startup quirk when the observed direction was nominal.
+                self.gravity_vec[:] = self._saved_gravity_vec
+            return
+        if trace.ndim != 2 or trace.shape[1] != 3 or not len(trace):
+            raise ValueError("gravity trace must have shape (steps, 3) with at least one step")
+        if self._gravity_trace is None:
+            self._saved_gravity = self.gravities[0].clone()
+            self._saved_gravity_vec = self.gravity_vec[0].clone()
+        self._gravity_trace = trace.detach().cpu()
+        self._gravity_trace_step = 0
+        self._set_gravity(self._gravity_trace[0])
+
     def _update_gravity(self) -> None:
-        """Run both WTW gravity checks even when sampling is disabled."""
+        """Prepare gravity for the next policy step after reading the completed step."""
+        trace = self._gravity_trace
+        if trace is not None:
+            i = self._gravity_trace_step + 1
+            if i < len(trace):
+                self._gravity_trace_step = i
+                # Avoid a PhysX write and GPU synchronization for repeated rows.
+                if not torch.equal(trace[i], trace[i - 1]):
+                    self._set_gravity(trace[i])
+            return
         # WTW-QUIRK: the counter is global and the offset is shared by every environment.
         cfg = self.wtw
         for event in gravity_events(self.common_step_counter, cfg.gravity_rand_interval, cfg.gravity_rand_duration):
@@ -306,17 +367,42 @@ class WtwLocomotionEnv(DirectRLEnv):
         self.last_dof_vel[env_ids] = 0
         self.feet_air_time[env_ids] = 0
         self.gait_indices[env_ids] = 0
-        # WTW-QUIRK: clear lag, retain actuator-net and observation histories.
+        # WTW-QUIRK: clear lag and retain actuator-net history. Observation
+        # history also spans episodes unless the reset switch is enabled.
         self.lag_buffer.reset(env_ids)
+        if self.wtw.env.reset_history_on_episode_reset:
+            self.history.reset_idx(env_ids)
         self._log_reset(env_ids)
         super()._reset_idx(env_ids.int())
 
     def _log_reset(self, env_ids: Tensor) -> None:
+        # DEVIATION: publish reset summaries, curriculum and optional timeouts.
+        # Use live state tensors and critic observations for diagnostics to avoid
+        # WTW's per-step CPU copies of joints, targets, feet, contacts and torques.
         episode = {}
         self.extras["train/episode"] = episode
+        # DEVIATION: capture fresh training totals before the episode buffers clear.
+        reset = None
+        if self.health_metrics:
+            lengths = self.episode_length_buf[env_ids]
+            # Mask evaluation rows without compacting a second set of indices on CUDA.
+            evaluation = env_ids >= self.num_train_envs if self.num_train_envs < self.num_envs else None
+            if evaluation is None:
+                reset = {"count": len(env_ids), "length_sum": lengths.sum()}
+            else:
+                reset = {"count": (~evaluation).sum(), "length_sum": lengths.masked_fill(evaluation, 0).sum()}
         for name, total in self.episode_sums.items():
-            episode[f"rew_{name}"] = total[env_ids].mean()
+            values = total[env_ids]
+            episode[f"rew_{name}"] = values.mean()
+            # DEVIATION: reuse the legacy gather for fresh training totals.
+            if reset is not None:
+                reset[f"rew_{name}"] = (values if evaluation is None else values.masked_fill(evaluation, 0)).sum()
             total[env_ids] = 0
+        if reset is not None:
+            # DEVIATION: a visualizer reset can follow a natural reset on the same step.
+            for key, previous in self.extras.get("train/health_reset", {}).items():
+                reset[key] = reset[key] + previous
+            self.extras["train/health_reset"] = reset
         if self.wtw.commands.command_curriculum:
             self.extras["env_bins"] = torch.tensor(self.env_command_bins, dtype=torch.float32)
             for idx, name in enumerate(("x_vel", "y_vel", "yaw_vel", None, "freq", "phase", "offset",

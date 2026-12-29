@@ -11,6 +11,8 @@ from isaaclab.sim import SimulationCfg
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from wtw_isaaclab import ROBOT_NAMES  # noqa: E402
+
 
 def inspect_one(spec, args):
     """Spawn one robot and collect SI measurements after PhysX initialization."""
@@ -19,10 +21,10 @@ def inspect_one(spec, args):
     from pxr import UsdGeom, UsdPhysics
 
     from wtw_isaaclab.assets.robots import build_robot_usd, check_robot, inspect_robot, robot_articulation_cfg
-    from wtw_isaaclab.config.wtw_cfg import go1_cfg, mini_cheetah_cfg
+    from wtw_isaaclab.config.wtw_cfg import robot_cfg
 
     path = build_robot_usd(spec, force=args.force_rebuild)
-    init = (go1_cfg() if spec.name == "go1" else mini_cheetah_cfg()).init_state
+    init = robot_cfg(spec.name).init_state
     with sim.build_simulation_context(device=args.device, dt=0.005) as context:
         plane = UsdGeom.Plane.Define(sim.get_current_stage(), "/World/Ground")
         plane.CreateAxisAttr("Z")
@@ -42,24 +44,26 @@ def inspect_one(spec, args):
 def main() -> int:
     """Parse script and launcher options before starting headless Kit."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--robot", choices=("go1", "mini_cheetah", "all"), default="all")
+    parser.add_argument("--robot", choices=(*ROBOT_NAMES, "all"), default="all")
     parser.add_argument("--json", type=Path)
     parser.add_argument("--force-rebuild", action="store_true")
     add_launcher_args(parser)
     args = parser.parse_args()
     args.headless = True
     sys.argv = [sys.argv[0]]  # ISSUE-007
-    from wtw_isaaclab.app_utils import arm_exit_watchdog
+    from wtw_isaaclab.app_utils import add_kit_args, arm_exit_watchdog
     from wtw_isaaclab.assets.specs import get_spec
 
-    names = ("go1", "mini_cheetah") if args.robot == "all" else (args.robot,)
+    names = tuple(ROBOT_NAMES) if args.robot == "all" else (args.robot,)
 
-    with launch_simulation(SimulationCfg(device=args.device), args):
+    with launch_simulation(SimulationCfg(device=args.device), add_kit_args(args)):
         try:
             reports = {name: inspect_one(get_spec(name), args) for name in names}
             if args.json:
                 args.json.write_text(json.dumps(reports, indent=2) + "\n")
-            return int(any(report["problems"] for report in reports.values()))
+            if any(report["problems"] for report in reports.values()):
+                raise SystemExit(1)
+            return 0
         finally:
             arm_exit_watchdog()
 

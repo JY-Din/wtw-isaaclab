@@ -2,6 +2,7 @@
 
 import pytest
 
+from wtw_isaaclab.config.scene import apply_scene_settings
 from wtw_isaaclab.envs.go1_env_cfg import Go1PlayEnvCfg
 from wtw_isaaclab.envs.wtw_env import WtwLocomotionEnv
 from wtw_isaaclab.eval.commands import standard_command
@@ -14,9 +15,8 @@ from wtw_isaaclab.learn.vec_env import WtwVecEnv
 @pytest.mark.sim
 def test_released_policy_trot():
     cfg = Go1PlayEnvCfg()
-    cfg.wtw, _ = evaluation_cfg(RELEASE, "go1", 16, 3.0)
-    cfg.scene.num_envs = cfg.wtw.env.num_envs
-    cfg.seed = 1
+    wtw, _ = evaluation_cfg(RELEASE, "go1", 16, 3.0)
+    apply_scene_settings(cfg, wtw, device=cfg.sim.device, seed=1)
     with WtwLocomotionEnv(cfg) as env:
         legs = ("FL", "FR", "RL", "RR")
         assert env.joint_names == [f"{leg}_{part}_joint" for leg in legs for part in ("hip", "thigh", "calf")]

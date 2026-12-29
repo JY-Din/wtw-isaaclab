@@ -1,4 +1,4 @@
-"""Read WTW randomization back from PhysX and check its effect on both robots."""
+"""Read WTW randomization back from PhysX and check its effect on each robot."""
 
 from contextlib import closing
 
@@ -7,8 +7,10 @@ import pytest
 import torch
 from isaaclab_physx.physics import PhysxManager
 
+from wtw_isaaclab.config.scene import apply_scene_settings
 from wtw_isaaclab.envs.domain_rand import gravity_events
 from wtw_isaaclab.envs.go1_env_cfg import Go1EnvCfg
+from wtw_isaaclab.envs.go2_env_cfg import Go2EnvCfg
 from wtw_isaaclab.envs.math_utils import quat_rotate_inverse
 from wtw_isaaclab.envs.mini_cheetah_env_cfg import MiniCheetahEnvCfg
 from wtw_isaaclab.envs.wtw_env import WtwLocomotionEnv
@@ -16,11 +18,10 @@ from wtw_isaaclab.envs.wtw_env import WtwLocomotionEnv
 pytestmark = pytest.mark.sim
 
 
-@pytest.fixture(params=[Go1EnvCfg, MiniCheetahEnvCfg])
+@pytest.fixture(params=[Go1EnvCfg, MiniCheetahEnvCfg, Go2EnvCfg])
 def cfg(request):
     cfg = request.param()
-    cfg.scene.num_envs = 8
-    cfg.seed = 42
+    apply_scene_settings(cfg, cfg.wtw, device=cfg.sim.device, seed=42, num_envs=8)
     cfg.wtw.noise.add_noise = False
     return cfg
 
@@ -82,14 +83,16 @@ def test_materials_and_gravity_schedule(cfg):
 
 
 def _stand(env, steps):
-    """Return mean vertical foot support (N) over the final second of standing."""
+    """Return mean vertical support (N) over all bodies in the final second of standing."""
     action = torch.zeros_like(env.actions)
     support = []
     for step in range(steps):
         _, _, terminated, timeout, _ = env.step(action)
         assert not (terminated | timeout).any(), step
         if step >= steps - 50:
-            support.append(env.contact_forces[:, env.feet_indices, 2].sum(1))
+            # Internal contact forces cancel, so the sum at rest equals the weight
+            # even when a Go2 with a 2 to 3 kg payload rests on its rear calves.
+            support.append(env.contact_forces[:, :, 2].sum(1))
     return torch.stack(support).mean(0).cpu()
 
 
@@ -104,7 +107,7 @@ class _MeasuredEnv(WtwLocomotionEnv):
 
 
 @pytest.mark.parametrize("payload", [True, False], ids=["payload", "gravity"])
-def test_standing_weight(cfg, payload):
+def test_standing_weight(cfg, payload, set_default_pose):
     dr = cfg.wtw.domain_rand
     dr.randomize_motor_offset = dr.randomize_motor_strength = False
     dr.randomize_base_mass = payload
@@ -127,13 +130,15 @@ def test_standing_weight(cfg, payload):
             env._set_gravity(env.actions.new_tensor([0, 0, 1.0]))
             acceleration = 8.8
         assert _gravity() == pytest.approx((0, 0, -acceleration))
-        support = _stand(env, 100)
+        set_default_pose(env)
+        # At 100 steps the loaded Go2 was still settling, with support up to 1.029 times its weight.
+        support = _stand(env, 250)
         torch.testing.assert_close(support, expected.sum(1) * acceleration, rtol=0.03, atol=0)
         projected = quat_rotate_inverse(env.base_quat, env.gravity_vec)
         torch.testing.assert_close(env.obs_buf["policy"][:, :3], projected)
 
 
-def test_average_combine(cfg):
+def test_average_combine(cfg, set_default_pose):
     dr = cfg.wtw.domain_rand
     dr.randomize_motor_offset = dr.randomize_motor_strength = False
     dr.randomize_base_mass = dr.randomize_gravity = dr.randomize_restitution = False
@@ -148,9 +153,7 @@ def test_average_combine(cfg):
     with closing(WtwLocomotionEnv(cfg)) as env:
         env.reset()
         assert not env.robot.root_view.get_material_properties().numpy().any()
-        env.dof_pos[:] = env.default_dof_pos
-        env.robot.write_joint_position_to_sim_index(position=env.dof_pos, joint_ids=env.joint_ids)
-        env.robot.write_root_velocity_to_sim_index(root_velocity=env.actions.new_zeros((8, 6)))
+        set_default_pose(env)
         _stand(env, 100)  # Settle onto the plane before measuring displacement.
         start = env.base_pos[:, :2].clone()
         env._set_gravity(env.actions.new_tensor([3., 0., 0.]))
@@ -158,10 +161,14 @@ def test_average_combine(cfg):
         _stand(env, 50)
         drift = (env.base_pos[:, :2] - start).norm(dim=1)
         print(cfg.robot_name, "maximum drift (m)", drift.max().item())
-        assert (drift < 0.05).all(), drift
+        # Free sliding at 3 m/s² would cover 1.5 m in 50 steps and 13.5 m in 150 steps.
+        assert (drift < 0.10).all(), drift
+        _stand(env, 100)
+        final_drift = (env.base_pos[:, :2] - start).norm(dim=1)
+        assert ((final_drift - drift).abs() < 0.01).all(), (drift, final_drift)
 
 
-@pytest.mark.parametrize("task", ["WTW-Go1-Play-v0", "WTW-MiniCheetah-Play-v0"])
+@pytest.mark.parametrize("task", ["WTW-Go1-Play-v0", "WTW-MiniCheetah-Play-v0", "WTW-Go2-Play-v0"])
 def test_play(task):
     cfg = gym.envs.registration.load_env_creator(gym.spec(task).kwargs["env_cfg_entry_point"])()
     assert cfg.scene.num_envs == 1

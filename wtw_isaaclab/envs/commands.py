@@ -52,6 +52,7 @@ class CommandManager:
             distances in m, frequency in Hz, phases in cycles and angles in rad.
         env_command_bins: Current grid cell indices, shape (N,).
         env_command_categories: Current gait category indices, shape (N,).
+        freeze_curriculum: Keep sampling from fixed weights during diagnostics.
     """
 
     def __init__(self, cfg: WtwCfg, num_envs: int | None = None, device: str | torch.device = "cpu"):
@@ -66,6 +67,7 @@ class CommandManager:
             ValueError: If the curriculum type is unsupported.
         """
         self.cfg = cfg
+        self.freeze_curriculum = False
         c = cfg.commands
         if c.curriculum_type != "RewardThresholdCurriculum":
             raise ValueError(c.curriculum_type)
@@ -108,6 +110,13 @@ class CommandManager:
                 self.commands[ids, 5:8] = 0
                 self.commands[ids, 4 + i] = value if exclusive else value / 2 + 0.25
 
+    def postprocess(self, env_ids: Tensor) -> None:
+        """Round binary phases and zero planar speeds at or below 0.2 m/s in the selected rows."""
+        c = self.cfg.commands
+        if c.num_commands > 5 and c.binary_phases:
+            self.commands[env_ids, 5:8] = torch.round(2 * self.commands[env_ids, 5:8]) / 2 % 1
+        self.commands[env_ids, :2] *= self.commands[env_ids, :2].norm(dim=1, keepdim=True) > 0.2
+
     def resample(self, env_ids: Tensor, command_sums: dict[str, Tensor]) -> None:
         """Update previous bins and sample new commands for selected rows.
 
@@ -118,7 +127,8 @@ class CommandManager:
         """
         if not len(env_ids):
             return
-        self._update(env_ids, command_sums)
+        if not self.freeze_curriculum:
+            self._update(env_ids, command_sums)
         c = self.cfg.commands
         rand = torch.rand(len(env_ids), device=self.commands.device)
         count = len(self.curricula)
@@ -143,8 +153,6 @@ class CommandManager:
                 r = torch.rand_like(rand)
                 self._transform([env_ids[r <= .25], env_ids[(r >= .25) & (r < .5)],
                                  env_ids[(r >= .5) & (r < .75)], env_ids[r >= .75]])
-            if c.binary_phases:
-                self.commands[env_ids, 5:8] = torch.round(2 * self.commands[env_ids, 5:8]) / 2 % 1
-        self.commands[env_ids, :2] *= self.commands[env_ids, :2].norm(dim=1, keepdim=True) > 0.2
+        self.postprocess(env_ids)
         for total in command_sums.values():
             total[env_ids] = 0

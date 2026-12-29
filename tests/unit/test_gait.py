@@ -29,3 +29,32 @@ def test_gaits_and_random_commands(pacing):
         for key, value in result._asdict().items():
             torch.testing.assert_close(value, getattr(env, key))
         gait = result.gait_indices
+
+
+@pytest.mark.parametrize("pacing", [True, False])
+def test_observe_gait_commands_guard(pacing):
+    cfg = go1_cfg()
+    env = ref.fake_env(8)
+    cfg.commands.pacing_offset = env.cfg.commands.pacing_offset = pacing
+    ref.init_buffers(env, "desired_contact_states")
+    env.gait_indices = torch.zeros(8)
+    env.clock_inputs = torch.zeros(8, 4)
+    env.doubletime_clock_inputs = torch.zeros_like(env.clock_inputs)
+    env.halftime_clock_inputs = torch.zeros_like(env.clock_inputs)
+    env.commands = torch.rand(8, 15, generator=torch.Generator().manual_seed(39))
+    gait = env.gait_indices.clone()
+    previous = None
+    # Check initial zeros, then nonzero clock state left over from an enabled step.
+    for observe in (False, True, False):
+        cfg.env.observe_gait_commands = env.cfg.env.observe_gait_commands = observe
+        env.commands[:, 9] += 0.01
+        ref.LeggedRobot._step_contact_targets(env)
+        result = step_contact_targets(gait, env.commands.clone(), cfg, cfg.dt, previous=previous)
+        for name, value in result._asdict().items():
+            if name == "foot_indices" and previous is None:
+                assert not hasattr(env, name)
+                assert not value.any()
+            else:
+                torch.testing.assert_close(value, getattr(env, name))
+        previous = result
+        gait = result.gait_indices

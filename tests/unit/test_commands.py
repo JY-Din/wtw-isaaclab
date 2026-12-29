@@ -68,3 +68,23 @@ def test_due_ids():
     ref.LeggedRobot._post_physics_step_callback(env)
     torch.testing.assert_close(resampling_env_ids(lengths, go1_cfg()), sampled[0])
     assert sampled[0].tolist() == [0, 3, 6]
+
+
+def test_training_and_evaluation_postprocess_the_same_raw_commands(monkeypatch):
+    from wtw_isaaclab.envs.curriculum import RewardThresholdCurriculum
+    from wtw_isaaclab.eval.final_policy import sample_in_distribution
+
+    cfg = go1_cfg()
+    manager = CommandManager(cfg, 3)
+    weights = {f"weights_{name}": grid.weights for name, grid in zip(manager.category_names, manager.curricula)}
+    raw = np.zeros((3, 15))
+    raw[:, :2] = [[0.1, -0.1], [0.2, 0], [0.2, 0.1]]
+    raw[:, 5:8] = [0.2, 0.4, 0.6]
+    monkeypatch.setattr(RewardThresholdCurriculum, "sample", lambda self, n: (raw.copy(), np.zeros(n, dtype=int)))
+    # Force the training draw into the trot category for all three robots.
+    monkeypatch.setattr(torch, "rand", lambda n, device: torch.full((n,), 0.3, device=device))
+    manager.resample(torch.arange(3), {})
+    commands = sample_in_distribution(cfg, {"distribution": weights}, "trot", 3, seed=1)
+    assert torch.equal(manager.commands, commands)
+    assert torch.equal(commands[:, 5:8], torch.tensor([[0.5, 0., 0.]]).expand(3, 3))
+    assert torch.equal(commands[:, :2], torch.tensor([[0., 0.], [0., 0.], [0.2, 0.1]]))

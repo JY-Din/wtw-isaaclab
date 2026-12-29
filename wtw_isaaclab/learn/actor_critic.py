@@ -38,6 +38,8 @@ class ActorCritic(nn.Module):
         self.actor_body = mlp(width, cfg.actor_hidden_dims, num_actions)
         self.critic_body = mlp(width, cfg.critic_hidden_dims, 1)
         self.std = nn.Parameter(cfg.init_noise_std * torch.ones(num_actions))
+        # DEVIATION: ppo_cse/actor_critic.py:84-87 assigns False to Normal.set_default_validate_args.
+        # That destroys a process-wide method without changing validation. Keep it callable.
         self.distribution = None
 
     def reset(self, dones=None):
@@ -64,6 +66,8 @@ class ActorCritic(nn.Module):
         latent = self.adaptation_module(observation_history)
         mean = self.actor_body(torch.cat((observation_history, latent), dim=-1))
         self.distribution = Normal(mean, mean * 0.0 + self.std)
+        # DEVIATION: expose the sampled policy's latent without retaining its graph or recomputing it.
+        self.action_latent = latent.detach()
 
     def act(self, observation_history, **kwargs):
         """Sample actions (N, A) for histories (N, H)."""

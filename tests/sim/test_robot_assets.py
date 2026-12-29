@@ -7,16 +7,16 @@ import numpy as np
 import pytest
 import torch
 from isaaclab.assets import Articulation
-from pxr import UsdGeom
+from pxr import PhysxSchema, Usd, UsdGeom, UsdPhysics
 
 from wtw_isaaclab.assets.robots import build_robot_usd, check_robot, inspect_robot, robot_articulation_cfg
-from wtw_isaaclab.assets.specs import GO1, MINI_CHEETAH, urdf_body_inertials, urdf_joint_limits
+from wtw_isaaclab.assets.specs import GO1, GO2, MINI_CHEETAH, urdf_body_inertials, urdf_joint_limits
 from wtw_isaaclab.assets.usd_tools import filter_collision_pairs
 from wtw_isaaclab.config.wtw_cfg import go1_cfg
 
 
 @pytest.mark.sim
-@pytest.mark.parametrize("spec", [GO1, MINI_CHEETAH], ids=lambda spec: spec.name)
+@pytest.mark.parametrize("spec", [GO1, MINI_CHEETAH, GO2], ids=lambda spec: spec.name)
 def test_robot_assets(spec):
     path = build_robot_usd(spec)
     with sim.build_simulation_context(device="cuda:0", gravity_enabled=False, dt=0.005) as context:
@@ -30,12 +30,22 @@ def test_robot_assets(spec):
         robot = Articulation(cfg)
         context.reset()
         assert robot.num_instances == 2
+        stage = sim.get_current_stage()
+        root = stage.GetPrimAtPath("/World/envs/env_0/Robot")
+        bodies = {p.GetName(): p for p in Usd.PrimRange(root) if p.HasAPI(UsdPhysics.RigidBodyAPI)}
+        for link in (spec.base_name, "FL_calf"):
+            prim = bodies[link]
+            cap = PhysxSchema.PhysxRigidBodyAPI(prim).GetMaxAngularVelocityAttr()
+            assert cap.HasAuthoredValueOpinion()
+            assert cap.Get() == pytest.approx(57295.8, abs=0.05)  # deg/s
         report = inspect_robot(robot, spec, path)
         assert report["filtered_pairs"] == sorted(spec.filtered_collision_pairs)
         assert check_robot(report, spec) == []
         legs = ("FL", "FR", "RL", "RR")
         parts = ("hip", "thigh", "calf")
-        assert sorted(robot.body_names) == sorted(["base"] + [
+        # GO2-REF: resources/robots/go2/urdf/go2.urdf:72,110 retain both fixed head joints.
+        heads = ["Head_upper", "Head_lower"] if spec == GO2 else []
+        assert sorted(robot.body_names) == sorted(["base", *heads] + [
             f"{leg}_{part}" for leg in legs for part in (*parts, "foot")
         ])
         ids, names = robot.find_joints(spec.joint_names, preserve_order=True)

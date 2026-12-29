@@ -56,6 +56,13 @@ def _reward_collision(state: WtwState, cfg: WtwCfg) -> Tensor:
     return (state.contact_forces[:, state.penalised_contact_indices].norm(dim=-1) > 0.1).float().sum(1)
 
 
+def soft_position_limits(low: Tensor, high: Tensor, fraction: float) -> Tensor:
+    """Return centered joint bounds (rad) covering a fraction of each URDF range."""
+    mid = (low + high) / 2
+    radius = (high - low) * fraction / 2
+    return torch.stack((mid - radius, mid + radius), 1)
+
+
 def _reward_dof_pos_limits(state: WtwState, cfg: WtwCfg) -> Tensor:
     low, high = state.dof_pos_limits.unbind(1)
     return ((low - state.dof_pos).clip(min=0) + (state.dof_pos - high).clip(min=0)).sum(1)
@@ -183,7 +190,8 @@ class RewardManager:
         self.episode_sums = {k: torch.zeros(num_envs, device=device) for k in (*self.reward_scales, "total")}
         self.command_sums = {k: torch.zeros(num_envs, device=device) for k in (*self.reward_scales, *extras)}
 
-    def compute_reward(self, state: WtwState, termination: Tensor | None = None) -> Tensor:
+    def compute_reward(self, state: WtwState, termination: Tensor | None = None, *,
+                       step_means: dict[str, Tensor] | None = None, num_train_envs: int | None = None) -> Tensor:
         """Compute one policy step and accumulate episode and command totals.
 
         Args:
@@ -191,6 +199,9 @@ class RewardManager:
                 last_contacts in place when enabled.
             termination: Unscaled indicator of non-timeout terminations,
                 shape (N,). Required when the termination scale is nonzero.
+            step_means: Optional output mapping from rew_<term> to the mean
+                increment of each episode sum over the training environments.
+            num_train_envs: Number of leading training rows, defaulting to N.
 
         Returns:
             Combined rewards of shape (N,), including any termination reward
@@ -199,6 +210,8 @@ class RewardManager:
         Raises:
             ValueError: If termination is required but omitted.
         """
+        # DEVIATION: CoRLRewards lacks _reward_termination. Accept an explicit
+        # non-timeout indicator to support optional penalties (default scale 0).
         if "termination" in self.reward_scales and termination is None:
             raise ValueError("Nonzero termination scale requires a termination tensor")
         total = torch.zeros_like(self.episode_sums["total"])
@@ -212,6 +225,9 @@ class RewardManager:
             pos += torch.where(sign >= 0, rew, 0)
             neg += torch.where(sign < 0, rew, 0)
             self.episode_sums[name] += rew
+            # DEVIATION: report the scaled contribution before any curriculum offset.
+            if step_means is not None:
+                step_means[f"rew_{name}"] = rew[:num_train_envs].mean()
             # WTW-QUIRK: Contact curriculum counts the remaining fraction of maximum.
             if name in ("tracking_contacts_shaped_force", "tracking_contacts_shaped_vel"):
                 self.command_sums[name] += scale + rew
@@ -225,10 +241,16 @@ class RewardManager:
             total = pos * torch.exp(neg / rewards.sigma_rew_neg)
         # WTW-QUIRK: Episode total excludes the post-clipping termination reward.
         self.episode_sums["total"] += total
+        # DEVIATION: match the episode total even when termination is enabled.
+        if step_means is not None:
+            step_means["rew_total"] = total[:num_train_envs].mean()
         if "termination" in self.reward_scales:
             rew = termination * self.reward_scales["termination"]
             total += rew
             self.episode_sums["termination"] += rew
+            # DEVIATION: track the separate termination contribution as well.
+            if step_means is not None:
+                step_means["rew_termination"] = rew[:num_train_envs].mean()
             self.command_sums["termination"] += rew
         lin, ang = state.base_lin_vel[:, 0], state.base_ang_vel[:, 2]
         self.command_sums["lin_vel_raw"] += lin

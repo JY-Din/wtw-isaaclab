@@ -86,3 +86,39 @@ def test_ji22_buckets_whole_batch_by_term_sum(values):
     }
     ref.LeggedRobot.compute_reward(env)
     torch.testing.assert_close(manager.compute_reward(state), env.rew_buf)
+
+
+@pytest.mark.parametrize("name,file", [("go1", "go1.urdf"), ("mini_cheetah", "mini_cheetah_simple.urdf")])
+def test_soft_limits(name, file):
+    import xml.etree.ElementTree as ET
+
+    import numpy as np
+
+    from wtw_isaaclab.assets.specs import get_spec, urdf_joint_limits
+    from wtw_isaaclab.config.wtw_cfg import mini_cheetah_cfg
+
+    spec = get_spec(name)
+    cfg = go1_cfg() if name == "go1" else mini_cheetah_cfg()
+    root = ET.parse(ref.WTW_ROOT / "resources/robots" / name / "urdf" / file)
+    props = np.zeros(12, dtype=[(k, "f4") for k in ("lower", "upper", "velocity", "effort")])
+    for i, joint in enumerate(spec.joint_names):
+        limit = root.find(f"joint[@name='{joint}']/limit")
+        for key in props.dtype.names:
+            props[key][i] = float(limit.attrib[key])
+    env = ref.fake_env(12)
+    state = WtwState(**ref.random_inputs(env))
+    ref.call("_process_dof_props", env, props, 0)
+    raw = urdf_joint_limits(spec)
+    low, high = (torch.tensor(raw[k], dtype=torch.float32) for k in ("lower", "upper"))
+    bounds = rewards.soft_position_limits(low, high, cfg.rewards.soft_dof_pos_limit)
+    assert torch.equal(bounds, env.dof_pos_limits)
+    state.dof_pos_limits = bounds
+    rows = torch.arange(12)
+    for side in (0, 1):
+        for delta in (-1e-4, 0., 1e-4):
+            q = bounds.mean(1).repeat(12, 1)
+            q[rows, rows] = bounds[:, side] + delta
+            state.dof_pos = env.dof_pos = q
+            penalty = rewards._reward_dof_pos_limits(state, cfg)
+            assert torch.equal(penalty, ref.CoRLRewards(env)._reward_dof_pos_limits())
+            assert (penalty > 0).tolist() == [delta * (2 * side - 1) > 0] * 12

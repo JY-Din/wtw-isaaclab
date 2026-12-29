@@ -7,6 +7,8 @@ from typing import get_args
 
 import numpy as np
 
+from wtw_isaaclab.assets.specs import get_spec
+
 
 @dataclass
 class EnvCfg:
@@ -21,6 +23,9 @@ class EnvCfg:
     observe_two_prev_actions: bool = True
     observe_clock_inputs: bool = True
     observe_gait_commands: bool = True
+    # DEVIATION: WTW training never calls go1_gym/envs/wrappers/history_wrapper.py:32.
+    # False preserves WTW's default of keeping history across episodes.
+    reset_history_on_episode_reset: bool = False
 
 
 @dataclass
@@ -386,6 +391,19 @@ def go1_cfg() -> WtwCfg:
     return WtwCfg()
 
 
+def go2_cfg() -> WtwCfg:
+    """Build the public Go2 training configuration with Go1's initial pose."""
+    # GO2-REF: go2_gym/envs/go2/go2_config.py:11-27 keeps Go1's pose.
+    cfg = go1_cfg()
+    # GO2-REF: go2_gym/envs/go2/go2_config.py:74
+    cfg.env.num_envs = 4096
+    # GO2-REF: go2_gym/envs/go2/go2_config.py:31-32 sets the PD gains.
+    # GO2-REF: scripts/train.py:32 selects actuator_net, so training ignores these gains.
+    cfg.control.stiffness = {"joint": 25.0}
+    cfg.control.damping = {"joint": 0.6}
+    return cfg
+
+
 class _MiniCheetahCfg(WtwCfg):
     """Identify Mini Cheetah independently of user overrides to control_type."""
 
@@ -408,6 +426,14 @@ def mini_cheetah_cfg() -> WtwCfg:
     c.stance_width_range = [0.09, 0.39]
     c.limit_stance_width = c.stance_width_range.copy()
     return cfg
+
+
+def robot_cfg(name: str) -> WtwCfg:
+    """Build a fresh training configuration for a robot's CLI name."""
+    factory = {"go1": go1_cfg, "mini_cheetah": mini_cheetah_cfg, "go2": go2_cfg}.get(name)
+    if factory is None:
+        raise ValueError(f"Unknown robot {name!r}")
+    return factory()
 
 
 def play_cfg(cfg: WtwCfg) -> WtwCfg:
@@ -439,6 +465,7 @@ def apply_params(cfg: WtwCfg, params: dict) -> tuple[WtwCfg, list[str]]:
 
     Raises:
         TypeError: An override has an incompatible type.
+        ValueError: The resulting observation layout is incompatible with the policy.
     """
     result = deepcopy(cfg)
     ignored = []
@@ -476,4 +503,69 @@ def apply_params(cfg: WtwCfg, params: dict) -> tuple[WtwCfg, list[str]]:
             ignored.extend(f"{name}.{key}" for key in section)
         else:
             ignored.append(name)
+    validate_observation_layout(result)
     return result, sorted(ignored)
+
+
+def validate_robot(cfg: WtwCfg, robot: str) -> None:
+    """Reject actuator network control for robots without a trained network."""
+    if cfg.control.control_type == "actuator_net" and get_spec(robot).actuator_net is None:
+        raise ValueError(f"{robot} has no actuator network for control.control_type='actuator_net'")
+
+
+def validate_observation_layout(cfg: WtwCfg, *, observation_space: int = 70, state_space: int = 2,
+                                action_space: int = 12, compute_final_obs: bool = False) -> None:
+    """Check feature widths against WTW and scene declarations before allocating buffers."""
+    if compute_final_obs:
+        raise ValueError("compute_final_obs=True would advance history and previous actions twice")
+    env = cfg.env
+    frames = env.num_observation_history
+    if type(frames) is not int or frames < 1:
+        raise ValueError("env.num_observation_history must be a positive integer")
+    # Gravity, joint angles and velocities, current actions, then optional features.
+    actor = 3 + 3 * 12
+    if env.observe_command:
+        if not 0 <= cfg.commands.num_commands <= 15:
+            raise ValueError("commands.num_commands exceeds the 15 available command features")
+        actor += cfg.commands.num_commands
+    if env.observe_two_prev_actions:
+        actor += 12
+    if env.observe_clock_inputs:
+        actor += 4
+    widths = {
+        "env.num_actions": (env.num_actions, 12),
+        "action_space": (action_space, 12),
+        "env.num_observations (actor)": (env.num_observations, actor),
+        "observation_space": (observation_space, actor),
+        "env.num_privileged_obs (friction and restitution)": (env.num_privileged_obs, 2),
+        "state_space": (state_space, 2),
+        "history": (env.num_observations * frames, actor * frames),
+    }
+    errors = [f"{name} declares {size}, features require {actual}"
+              for name, (size, actual) in widths.items() if size != actual]
+    if errors:
+        raise ValueError("Invalid observation layout: " + ", ".join(errors))
+
+
+def validate_physics(cfg: WtwCfg, scene_sim) -> None:
+    """Reject WTW overrides ignored by the scene, robot spawner or PhysX backend."""
+    physics = scene_sim.physics
+    # The robot builder uses stock WTW iterations, offsets and depenetration.
+    # IsaacGym-only thread, buffer and collection settings have no override here.
+    expected = PhysxCfg(
+        solver_type=physics.solver_type,
+        bounce_threshold_velocity=physics.bounce_threshold_velocity,
+        max_gpu_contact_pairs=physics.gpu_max_rigid_contact_count,
+    )
+    errors = [f"sim.physx.{key}" for key, value in vars(expected).items()
+              if getattr(cfg.sim.physx, key) != value]
+    if cfg.sim.dt != scene_sim.dt:
+        errors.append("sim.dt")
+    # WTW-QUIRK: the nominal -9.81 m/s² setting is superseded by -9.8 m/s².
+    if cfg.sim.gravity != SimCfg().gravity:
+        errors.append("sim.gravity")
+    for key in ("static_friction", "dynamic_friction", "restitution"):
+        if getattr(cfg.terrain, key) != getattr(scene_sim.physics_material, key):
+            errors.append(f"terrain.{key}")
+    if errors:
+        raise ValueError("Unsupported WTW physics overrides: " + ", ".join(errors))

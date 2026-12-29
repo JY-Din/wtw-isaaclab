@@ -30,8 +30,16 @@ class ContactTargets(NamedTuple):
     desired_contact_states: Tensor
     desired_footswing_height: Tensor
 
+    @classmethod
+    def initial(cls, gait_indices: Tensor) -> "ContactTargets":
+        """Initialize clock and contact buffers to zero for the given gait phases."""
+        feet = gait_indices.new_zeros((len(gait_indices), 4))
+        return cls(gait_indices, feet, torch.zeros_like(feet), torch.zeros_like(feet),
+                   torch.zeros_like(feet), torch.zeros_like(feet), torch.zeros_like(gait_indices))
 
-def step_contact_targets(gait_indices: Tensor, commands: Tensor, cfg: WtwCfg, dt: float) -> ContactTargets:
+
+def step_contact_targets(gait_indices: Tensor, commands: Tensor, cfg: WtwCfg, dt: float,
+                         previous: ContactTargets | None = None) -> ContactTargets:
     """Advance the gait clock without mutating the inputs.
 
     Args:
@@ -41,14 +49,26 @@ def step_contact_targets(gait_indices: Tensor, commands: Tensor, cfg: WtwCfg, dt
             and swing height (m).
         cfg: Foot phase ordering and contact smoothing settings.
         dt: Policy step duration in s.
+        previous: Targets to retain when gait updates are disabled. Defaults to zero buffers.
 
     Returns:
         Updated phases, clock signals, contact probabilities and swing heights.
     """
+    # WTW-QUIRK: legged_robot.py:827–902 guards the phases, clocks and contacts.
+    # WTW leaves foot_indices undefined if never enabled, so we keep its initial
+    # zeros for rewards. Swing height (lines 904–905) is outside this guard.
+    if cfg.commands.num_commands > 9:
+        height = commands[:, 9].clone()
+    else:
+        height = previous.desired_footswing_height if previous is not None else torch.zeros_like(gait_indices)
+    if not cfg.env.observe_gait_commands:
+        targets = previous if previous is not None else ContactTargets.initial(gait_indices)
+        return targets._replace(gait_indices=gait_indices, desired_footswing_height=height)
+
     freq, phase, offset, bound, duration = commands[:, 4:9].unbind(1)
     gait = (gait_indices + dt * freq) % 1
-    fl, rr = (bound, offset) if cfg.commands.pacing_offset else (offset, bound)
-    raw = torch.stack((gait + phase + offset + bound, gait + fl, gait + rr, gait + phase), 1)
+    fr, rl = (bound, offset) if cfg.commands.pacing_offset else (offset, bound)
+    raw = torch.stack((gait + phase + offset + bound, gait + fr, gait + rl, gait + phase), 1)
     # WTW-QUIRK: Rewards see pre-warp phases. Exact duration ties keep the raw phase.
     feet = raw % 1
     d = duration[:, None]
@@ -62,4 +82,4 @@ def step_contact_targets(gait_indices: Tensor, commands: Tensor, cfg: WtwCfg, dt
     contact = cdf(r) * (1 - cdf(r - 0.5)) + cdf(r - 1) * (1 - cdf(r - 0.5 - 1))
     return ContactTargets(gait, feet, torch.sin(2 * math.pi * warped),
                           torch.sin(4 * math.pi * warped), torch.sin(math.pi * warped),
-                          contact, commands[:, 9].clone())
+                          contact, height)

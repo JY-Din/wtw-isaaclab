@@ -6,6 +6,7 @@ from torch.nn import functional as F
 
 from .actor_critic import ActorCritic
 from .config import PPOCfg
+from .health import HealthMetrics
 from .rollout_storage import RolloutStorage
 
 
@@ -17,13 +18,17 @@ class PPO:
         self.cfg = cfg
         self.actor_critic = actor_critic.to(device)
         self.storage = None
-        self.learning_rate = cfg.learning_rate
-        self.optimizer = torch.optim.Adam(actor_critic.parameters(), lr=self.learning_rate)
+        self.transition = RolloutStorage.Transition()
+        self.reset_optimizers()
+
+    def reset_optimizers(self) -> None:
+        """Start both Adam optimizers and the adaptive rate from the configured defaults."""
+        self.learning_rate = self.cfg.learning_rate
+        self.optimizer = torch.optim.Adam(self.actor_critic.parameters(), lr=self.learning_rate)
         # WTW-QUIRK: the second Adam owns all parameters too. Only the estimator gets MSE gradients.
         self.adaptation_module_optimizer = torch.optim.Adam(
-            actor_critic.parameters(), lr=cfg.adaptation_module_learning_rate
+            self.actor_critic.parameters(), lr=self.cfg.adaptation_module_learning_rate
         )
-        self.transition = RolloutStorage.Transition()
 
     def init_storage(self, num_envs, num_transitions_per_env, actor_obs_shape, privileged_obs_shape,
                      obs_history_shape, action_shape):
@@ -47,8 +52,12 @@ class PPO:
         self.transition.observation_histories = obs_history
         return self.transition.actions
 
-    def process_env_step(self, rewards, dones, infos):
+    def process_env_step(self, rewards, dones, infos, health: HealthMetrics | None = None):
         """Store (N,) rewards and dones, bootstrapping timeouts with pre-step values."""
+        # DEVIATION: observe the training transition before WTW adds its timeout bootstrap.
+        if health is not None:
+            health.step(self.transition.actions, self.transition.action_mean, self.actor_critic.action_latent,
+                        rewards, dones, infos)
         self.transition.rewards = rewards.clone()
         self.transition.dones = dones
         # DEVIATION: infos can include eval rows or omit env_bins in the vector env contract.
@@ -68,14 +77,18 @@ class PPO:
         self.storage.compute_returns(last_values, self.cfg.gamma, self.cfg.lam)
 
     @torch.inference_mode()
-    def _adjust_learning_rate(self, old_mu, old_sigma):
+    def _adjust_learning_rate(self, old_mu, old_sigma, health: HealthMetrics | None = None):
         # WTW-QUIRK: recompute KL per minibatch and adjust only the main optimizer.
         mu, sigma = self.actor_critic.action_mean, self.actor_critic.action_std
-        kl = torch.sum(
+        samples = torch.sum(
             torch.log(sigma / old_sigma + 1e-5)
             + (old_sigma.square() + (old_mu - mu).square()) / (2.0 * sigma.square()) - 0.5,
             dim=-1,
-        ).mean()
+        )
+        kl = samples.mean()
+        # DEVIATION: reuse both levels of the KL reduction for diagnostics.
+        if health is not None:
+            health.kl(samples, kl)
         if kl > self.cfg.desired_kl * 2.0:
             self.learning_rate = max(1e-5, self.learning_rate / 1.5)
         elif 0.0 < kl < self.cfg.desired_kl / 2.0:
@@ -83,7 +96,7 @@ class PPO:
         for group in self.optimizer.param_groups:
             group["lr"] = self.learning_rate
 
-    def update(self):
+    def update(self, health: HealthMetrics | None = None):
         """Optimize one rollout and return eight WTW loss scalars in runner order."""
         cfg = self.cfg
         model = self.actor_critic
@@ -96,7 +109,7 @@ class PPO:
             values = model.evaluate(history, privileged)
             entropy = model.entropy
             if cfg.desired_kl is not None and cfg.schedule == "adaptive":
-                self._adjust_learning_rate(mu, sigma)
+                self._adjust_learning_rate(mu, sigma, health)
 
             clip = cfg.clip_param
             ratio = torch.exp(logp - old_logp.squeeze())
@@ -112,8 +125,11 @@ class PPO:
             loss = surrogate_loss + cfg.value_loss_coef * value_loss - cfg.entropy_coef * entropy.mean()
             self.optimizer.zero_grad()
             loss.backward()
-            nn.utils.clip_grad_norm_(model.parameters(), cfg.max_grad_norm)
+            # DEVIATION: retain the pre-clipping norm and rate used by this Adam step.
+            grad_norm = nn.utils.clip_grad_norm_(model.parameters(), cfg.max_grad_norm)
             self.optimizer.step()
+            if health is not None:
+                health.minibatch(self.optimizer.param_groups[0]["lr"], grad_norm)
             value_sum += value_loss.item()
             surrogate_sum += surrogate_loss.item()
 

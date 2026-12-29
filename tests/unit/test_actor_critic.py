@@ -34,6 +34,11 @@ def test_default_policy():
             torch.testing.assert_close(info, gold)
 
 
+def test_normal_validation_method():
+    ActorCritic(*DIMS, ACCfg())
+    assert callable(torch.distributions.Normal.set_default_validate_args)
+
+
 def test_pretrained_policy():
     torch.manual_seed(12)
     model = ActorCritic(*DIMS, ACCfg())

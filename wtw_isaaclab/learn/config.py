@@ -1,6 +1,6 @@
 """Training defaults from WTW ppo_cse."""
 
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 
 
 @dataclass
@@ -55,3 +55,8 @@ class RunnerCfg:
     checkpoint: int = -1
     resume_path: str | None = None
     resume_curriculum: bool = True
+    # DEVIATION: keep this runtime logging switch out of WTW's serialized RunnerArgs.
+    health_metrics: InitVar[bool] = True
+
+    def __post_init__(self, health_metrics: bool):
+        self.health_metrics = health_metrics

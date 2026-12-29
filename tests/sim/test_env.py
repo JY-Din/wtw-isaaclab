@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 import torch
 
+from wtw_isaaclab.config.scene import apply_scene_settings
 from wtw_isaaclab.envs.go1_env_cfg import Go1EnvCfg
+from wtw_isaaclab.envs.go2_env_cfg import Go2EnvCfg
 from wtw_isaaclab.envs.mini_cheetah_env_cfg import MiniCheetahEnvCfg
 from wtw_isaaclab.envs.wtw_env import WtwLocomotionEnv
 
@@ -19,12 +21,12 @@ def _disable_physics_dr(cfg):
     dr.randomize_base_mass = dr.randomize_gravity = False
 
 
-@pytest.fixture(scope="module", params=[Go1EnvCfg, MiniCheetahEnvCfg])
+@pytest.fixture(scope="module", params=[Go1EnvCfg, MiniCheetahEnvCfg, Go2EnvCfg])
 def scene(request):
     cfg = request.param()
+    assert cfg.scene.num_envs == cfg.wtw.env.num_envs
     _disable_physics_dr(cfg)
-    cfg.scene.num_envs = 4
-    cfg.seed = 42
+    apply_scene_settings(cfg, cfg.wtw, device=cfg.sim.device, seed=42, num_envs=4)
     cfg.wtw.noise.add_noise = False
     env = WtwLocomotionEnv(cfg)
     try:
@@ -37,6 +39,22 @@ def scene(request):
 def env(scene):
     scene.reset(seed=42)
     return scene
+
+
+def test_disabled_gait_commands(scene, monkeypatch):
+    monkeypatch.setattr(scene.wtw.env, "observe_gait_commands", False)
+    scene.reset(seed=42)
+    assert not scene.gait_indices.any()
+    names = ("gait_indices", "foot_indices", "clock_inputs", "doubletime_clock_inputs",
+             "halftime_clock_inputs", "desired_contact_states")
+    initial = {name: getattr(scene, name).clone() for name in names}
+    for _ in range(5):
+        scene.commands[:, 9] += 0.01
+        height = scene.commands[:, 9].clone()
+        scene.step(torch.zeros_like(scene.actions))
+        for name, value in initial.items():
+            assert torch.equal(getattr(scene, name), value)
+        assert torch.equal(scene.desired_footswing_height, height)
 
 
 def test_step_and_efforts(env):
@@ -70,7 +88,7 @@ def test_step_and_efforts(env):
     np.testing.assert_allclose(forces[:, env.joint_ids.tolist()], env.torques.cpu().numpy(), atol=1e-6)
 
 
-def test_standing(scene, monkeypatch):
+def test_standing(scene, monkeypatch, set_default_pose):
     env = scene
     dr = env.wtw.domain_rand
     monkeypatch.setattr(dr, "randomize_motor_strength", False)
@@ -78,18 +96,41 @@ def test_standing(scene, monkeypatch):
     env.motor_strengths.fill_(1)
     env.motor_offsets.zero_()
     env.reset(seed=42)
+    # The random joint pose drawn at reset can leave the robot resting on non-foot bodies.
+    set_default_pose(env)
     action = torch.zeros_like(env.actions)
     support = []
+    heights = []
+    resets = []
+    non_foot_forces = []
+    # ISSUES_LOG ISSUE-017: allow at least 0.015 m below the measured minimum
+    # and widen each measured settled height range by 0.01 m on both sides.
+    minimum, settled_low, settled_high = {
+        "go1": (0.25, 0.276, 0.297),
+        "mini_cheetah": (0.22, 0.249, 0.269),
+        "go2": (0.23, 0.250, 0.278),
+    }[env.spec.name]
     non_feet = [i for i, name in enumerate(env.robot.body_names) if name not in env.spec.foot_names]
     for step in range(250):
         _, _, terminated, timeout, _ = env.step(action)
-        assert not (terminated | timeout).any(), step
+        resets.append(terminated | timeout)
         z = env.base_pos[:, 2]
-        assert ((z > 0.15) & (z < 0.5)).all(), (step, z)
+        heights.append(z.clone())
         if step >= 200:
             forces = env.contact_forces[:, non_feet].norm(dim=-1)
-            assert (forces <= 1.0).all(), (step, forces)
+            non_foot_forces.append(forces)
             support.append(env.contact_forces[:, env.feet_indices, 2].sum(1))
+    heights = torch.stack(heights)
+    step, row = divmod(heights.argmin().item(), env.num_envs)
+    assert (heights > minimum).all(), (
+        f"{env.spec.name} minimum height {heights[step, row].item():.6f} m at row {row}, "
+        f"step {step + 1}, required > {minimum} m"
+    )
+    assert (heights < 0.5).all(), heights.max()
+    settled = heights[-50:].mean(0)
+    assert ((settled >= settled_low) & (settled <= settled_high)).all(), settled
+    assert not torch.stack(resets).any(), torch.stack(resets).nonzero()
+    assert (torch.stack(non_foot_forces) <= 1.0).all(), torch.stack(non_foot_forces).max()
     weight = env.robot.root_view.get_masses().numpy().sum(1) * 9.8
     np.testing.assert_allclose(torch.stack(support).mean(0).cpu().numpy(), weight, rtol=0.1)
 
@@ -131,6 +172,41 @@ def test_partial_reset(env):
     assert not obs[ids, 30:42].any()
     assert not obs[ids, 54:66].any()
     torch.testing.assert_close(env.last_actions[ids], action[ids])
+
+
+def _go1_with_history_reset():
+    cfg = Go1EnvCfg()
+    cfg.wtw.env.reset_history_on_episode_reset = True
+    return cfg
+
+
+@pytest.mark.parametrize(
+    "scene,clear", [(Go1EnvCfg, False), (_go1_with_history_reset, True)], indirect=["scene"], scope="module"
+)
+def test_history_at_timeout(env, clear, set_default_pose):
+    set_default_pose(env)
+    for _ in range(3):
+        env.step(torch.rand_like(env.actions))
+
+    published = env.obs_history
+    before = published.clone()
+    assert before[:, 70:].any(dim=1).all()
+    # The step increments the counters before checking the strict WTW timeout.
+    env.episode_length_buf[::2] = env.max_episode_length
+    obs, _, terminated, timeout, _ = env.step(torch.rand_like(env.actions))
+
+    assert not terminated.any()
+    assert timeout.tolist() == [True, False, True, False]
+    assert torch.equal(env.episode_length_buf == 0, timeout)
+    assert torch.equal(published, before)
+    history = obs["history"]
+    assert torch.equal(history, env.obs_history)
+    assert torch.equal(history[:, -70:], obs["policy"])
+    assert torch.equal(history[~timeout, :-70], before[~timeout, 70:])
+    if clear:
+        assert not history[timeout, :-70].any()
+    else:
+        assert torch.equal(history[timeout, :-70], before[timeout, 70:])
 
 
 def test_termination_and_timeout(env):
@@ -193,6 +269,25 @@ def test_motor_draws(env):
         assert (offset.abs() <= 0.02).all()
 
 
+def test_staggered_motor_draws(env):
+    env.episode_length_buf[:] = env.episode_length_buf.new_tensor([200, 17, 401, 199])
+    due = torch.tensor([0, 2], device=env.device)
+    other = torch.tensor([1, 3], device=env.device)
+    for changed, untouched in ((due, other), (other, due)):
+        strength, offset = env.motor_strengths.clone(), env.motor_offsets.clone()
+        if changed is due:
+            _, _, terminated, timeout, _ = env.step(torch.zeros_like(env.actions))
+            assert not (terminated | timeout).any()
+        else:
+            env._reset_idx(changed)
+        for before, after in ((strength, env.motor_strengths), (offset, env.motor_offsets)):
+            assert torch.equal(before[untouched], after[untouched])
+            assert (before[changed] != after[changed]).any(dim=1).all()
+        assert (env.motor_strengths == env.motor_strengths[:, :1]).all()
+        offsets = env.motor_offsets[changed]
+        assert (offsets != offsets[:, :1]).any(dim=1).all()
+
+
 def test_upside_down_contact(env):
     pose = env.root_states[:, :7].clone()
     pose[:, 2] = 0.13
@@ -210,3 +305,31 @@ def test_upside_down_contact(env):
                                        env.dof_pos[contact] - env.default_dof_pos)
             return
     pytest.fail("No upside-down base contact measured")
+
+
+def test_action_clipping_and_lag(env):
+    action = env.actions.new_tensor([15, -14, 3, -12, 13, -1, 2, 4, -16, -3, 0, 11]).repeat(env.num_envs, 1)
+    clipped = action.clamp(-10, 10)
+    targets = []
+    apply = env._apply_action
+
+    def record():
+        apply()
+        targets.append(env.joint_pos_target.clone())
+
+    with patch.object(env, "_apply_action", record):
+        first = env.step(action)[0]["policy"]
+        torch.testing.assert_close(env.actions, clipped)
+        torch.testing.assert_close(first[:, 42:54], clipped)
+        assert not first[:, 54:66].any()
+        second = env.step(-action)[0]["policy"]
+    torch.testing.assert_close(second[:, 42:54], -clipped)
+    torch.testing.assert_close(second[:, 54:66], clipped)
+    torch.testing.assert_close(env.last_last_actions, clipped)
+    torch.testing.assert_close(env.last_actions, -clipped)
+    scaled = clipped * 0.25
+    scaled[:, ::3] *= 0.5
+    assert len(targets) == 8
+    for i, target in enumerate(targets):
+        expected = env.default_dof_pos.expand_as(action)
+        torch.testing.assert_close(target, expected if i < 6 else expected + scaled)

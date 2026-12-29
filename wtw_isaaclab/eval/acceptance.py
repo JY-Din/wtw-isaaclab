@@ -1,4 +1,4 @@
-"""Fixed-command checks from ACCEPTANCE_METRICS sections 2 and 5."""
+"""Fixed-command checks from ACCEPTANCE_METRICS sections 2, 5 and 7.2."""
 
 import operator
 
@@ -25,7 +25,7 @@ CHECKS = {
     "go1": [
         ("trot_1", "vx_err", "<=", 0.15, "play.py plot behavior"),
         ("trot_2", "vx_err", "<=", 0.30, "play.py plot behavior"),
-        ("trot_yaw", "r_wz", ">=", 0.60, "Table 4: 0.70"),
+        ("trot_yaw", "r_wz", ">=", 0.60, "paper Table 5"),
     ],
     "mini_cheetah": [
         ("trot_1", "r_vxy", ">=", 0.80, "§5 DR off"),
@@ -36,15 +36,18 @@ for gait in ALIASES:
     suite = f"{gait}_1"
     CHECKS["go1"].extend([
         (suite, "survival", ">=", 0.98, "policy is stable in IsaacGym"),
-        (suite, "r_vxy", ">=", 0.85 if gait == "trot" else 0.75, "Table 4: 0.92 / 0.83–0.88"),
-        (suite, "r_cf", ">=", 0.92, "Table 4: 0.96–0.98"),
-        (suite, "r_cv", ">=", 0.90, "Table 4: 0.94–0.95"),
+        (suite, "r_vxy", ">=", 0.85 if gait == "trot" else 0.75, "paper Table 5"),
+        (suite, "r_cf", ">=", 0.92, "paper Table 5"),
+        (suite, "r_cv", ">=", 0.90, "paper Table 5"),
         (suite, "contact_agreement", ">=", 0.85, "—"),
     ])
     CHECKS["mini_cheetah"].extend([
         (f"{gait}_0.5", "r_cf", ">=", 0.90, "§5"),
         (f"{gait}_0.5", "r_cv", ">=", 0.88, "§5"),
     ])
+
+SUITES["go2"] = SUITES["go1"]
+CHECKS["go2"] = [(*row[:4], "§7.2 (= §2)") for row in CHECKS["go1"]]
 
 
 def evaluate_checks(results: dict, robot: str = "go1") -> list[dict]:
