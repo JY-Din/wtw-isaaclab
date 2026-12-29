@@ -54,7 +54,7 @@ Every number below was read from the WTW source, not from memory, unless it is m
 | Envs | 4000 (`go1_config`). The paper says 4096 | |
 | Samples per iteration | 4000 × 24 = 96,000 | |
 
-`init_at_random_ep_len=True`: at the start of `learn()`, every env's `episode_length_buf` is set to a random value in `[0, 1001)` (`randint` up to `max_episode_length`). This staggers timeouts, command resampling, and dynamics re-randomization.
+`init_at_random_ep_len=True` is meant to stagger episodes, but in WTW it has no effect on the simulation. `learn()` runs `self.env.episode_length_buf = torch.randint_like(...)` (`go1_gym_learn/ppo_cse/__init__.py:114–116`) on the `HistoryWrapper`, a `gym.Wrapper` with no `__setattr__` (gym 0.23.1). That stores a new attribute on the wrapper; the robot env keeps its own counters. So every episode starts in sync, and the first timeouts, command resamples and motor re-randomizations all fall on the same step (audit finding B-01, verified 2026-12-14).
 
 ---
 
@@ -195,7 +195,7 @@ Built in `compute_observations` with `observe_command=True`, `observe_two_prev_a
 | 3:18 | commands × `commands_scale` (Section 5.1) | per dim | 0 |
 | 18:30 | q − q_default | 1.0 | 0.01 |
 | 30:42 | q̇ | 0.05 | 1.5 × 0.05 = 0.075 |
-| 42:54 | `actions`: the current (just applied, unclipped) action | 1 | 0 |
+| 42:54 | `actions`: the current (just applied) action, clipped to ±`clip_actions` = ±10 and not yet scaled | 1 | 0 |
 | 54:66 | `last_actions` | 1 | 0 |
 | 66:70 | `clock_inputs` | 1 | 0 |
 
@@ -219,7 +219,7 @@ Clipped to ±100. All other `priv_observe_*` flags are False in `train.py` (`num
 ## 8. History buffer (`HistoryWrapper`)
 
 * `obs_history ∈ R^{N × 2100}` = the last 30 observations of 70 dims each, **oldest first, newest last**: `obs_history ← cat(obs_history[:, 70:], obs)`.
-* It is zeroed on `env.reset()` (all envs) and is **not** zeroed per episode. `HistoryWrapper.reset_idx` is never called, as the WTW source itself notes. Keep this by default (`reset_history_on_episode_reset=False`) and expose a flag.
+* It is zeroed on `env.reset()` (all envs) and is **not** zeroed per episode. `HistoryWrapper.reset_idx` is never called, as the WTW source itself notes. The port keeps this behaviour and has no switch for it.
 * `step()` returns `{"obs", "privileged_obs", "obs_history"}`. The actor and adaptation module use only `obs_history`. The critic uses `obs_history ⊕ privileged_obs`.
 
 ---
@@ -273,6 +273,7 @@ Each term also accumulates into `command_sums`. For the two contact terms the ac
 
 * **Terminate** if ‖F_contact(base)‖ > 1 N (the current step only, not a history max), or if base z − measured_height < 0.05 m (`measure_heights=False`, so measured height = 0).
 * **Timeout** if `episode_length_buf > 1001` (`max_episode_length`, see Section 2). `send_timeouts=True` exposes `time_outs`, and PPO adds `γ·V(s)·time_out` to the reward of timed-out transitions (bootstrapping).
+* **Stale timeout mask.** `reset_idx` returns early when no env resets (`legged_robot.py:158–161`), and only a non-empty reset republishes `extras["time_outs"]` (`:233–234`). `extras` itself is created once (`:1161`). On a step where no env resets, PPO therefore adds γ·V again for the envs flagged at the most recent reset step, although they are now in new episodes (audit finding A-01 = B-02, verified 2026-12-14).
 * `use_terminal_roll_pitch` is set in `train.py` but **not implemented** in `check_termination` (dead config).
 
 On reset (`reset_idx`): commands are resampled (with a curriculum update), motor strength and offset are re-randomized, the lag buffer is zeroed, `last_actions` and `last_last_actions` are zeroed, `feet_air_time = 0`, `gait_indices = 0`. Joints are set to `q_default × U(0.5, 1.5)` (per joint) with zero velocity. The root goes to the env origin + U(±0.2 m) in x and y, yaw U(±π), and **all 6 root velocities U(−0.5, 0.5)**.
@@ -317,7 +318,7 @@ PhysX settings: TGS solver, 4 position and 0 velocity iterations, contact_offset
 * **Logged metrics.** `command_area_<cat> = Σ weights / 441`, plus `min/max_command_*` over the current commands.
 * **State.** The weights are numpy arrays on the CPU, seeded with `curriculum_seed=100`. They are saved to `curriculum/distribution.pkl` every 500 iterations and restored on resume.
 
-The paper (Table 7) gives the same thresholds (0.8 / 0.7 / 0.95 / 0.95 there; `train.py` uses 0.9 / 0.9 for the contact terms) and describes the same grid method.
+The paper (Table 8) gives the same thresholds (0.8 / 0.7 / 0.95 / 0.95 there; `train.py` uses 0.9 / 0.9 for the contact terms) and describes the same grid method.
 
 ---
 
@@ -353,7 +354,7 @@ For each minibatch:
 2. **Adaptive LR**: KL(old‖new) between diagonal Gaussians. If KL > 2 × 0.01, lr /= 1.5 (min 1e-5). If KL < 0.01/2, lr *= 1.5 (max 1e-2). This applies to the main optimizer only.
 3. Loss = clipped surrogate (ε = 0.2) + 1.0 × clipped value loss (ε = 0.2) − 0.01 × entropy.
 4. One Adam step over **all** parameters, with grad-norm clipping at 1.0. Because the actor consumes `adapt(h)`, **the PPO gradient also updates the adaptation module.**
-5. **Adaptation step** (`num_adaptation_module_substeps = 1`): MSE(adapt(h), p) on the first 80% of the minibatch; the last 20% gives the logged `adaptation_loss` / test loss. A separate Adam optimizer (lr 1e-3, constant) steps the adaptation module only; the other parameters have no gradient.
+5. **Adaptation step** (`num_adaptation_module_substeps = 1`): MSE(adapt(h), p) on the first 80% of the minibatch, logged as `adaptation_loss`; the last 20% gives the separately logged test loss (`mean_adaptation_module_test_loss`) and no gradient. A separate Adam optimizer (lr 1e-3, constant) steps the adaptation module only; the other parameters have no gradient.
 
 ### 13.5 Checkpoints and export
 
@@ -395,6 +396,10 @@ Episode sums are per reset batch, already multiplied by dt. For example, the max
 
 Reading the table: tracking is learned within ~2k iterations. The curriculum starts expanding at ~3k iterations (trot first, as the paper's Fig. 4 also shows). By ~25k iterations the trot area is ~3.5× its initial size and commands reach v_x ≈ 2.6 m/s and ω_z ≈ 3 rad/s. Per-episode reward sums *fall* late in training because commands get harder. Use the command areas and command ranges, not the reward sums, to judge late-stage parity.
 
+**How one logged row is built** (`go1_gym/envs/base/legged_robot.py:181-187`, `go1_gym_learn/ppo_cse/__init__.py:156-158, 226-228`; the port does the same in `wtw_env.py::_log_reset` and `learn/runner.py`). On every step the environment writes, for each reward term, the mean episode sum over the environments that reset on that step. The runner stores this value on every step, so on a step without a reset the previous value is stored again. Every `log_freq` = 10 iterations (240 steps) the logger writes the mean of the stored values. A row is therefore a mean over steps of a mean over reset groups, not a mean over episodes. A step on which three robots fell counts as much as a step on which hundreds of episodes timed out, so falls weigh far more than their share of episodes. `max_action` and `min_action` are the extremes over all environments and joints after clipping to ±10. Two logs can be compared row by row only while their mix of falls and timeouts is similar.
+
+**Extra keys in the port's log** (`train/health/*`, since 2026-12-23, `wtw_isaaclab/learn/health.py`; WTW's log has none of them). They do not change training. Per iteration, averaged over the log window: learning rate and KL statistics, gradient norm, action standard deviation, shares of clipped actions and of saturated environments, the largest absolute action mean and estimator output, falls, timeouts, episode length, and each reward term as a mean per environment step (`step/rew_<term>`) and as a mean over finished episodes with equal weights (`episode/rew_<term>`). `scripts/check_curves.py` also prints when a log leaves the healthy phase (first iteration of permanent clipping, of the joint-limit term below −1, and of tracking below 11); these flags enter no acceptance check. `scripts/diagnose_checkpoints.py` rolls saved checkpoints out without learning and reports the same three reductions on identical transitions.
+
 ---
 
 ## 15. Paper vs. code (we follow the code)
@@ -420,7 +425,7 @@ Reading the table: tracking is learned within ~2k iterations. The curriculum sta
 1. Joint and foot order `[FL, FR, RL, RR]`, IsaacGym's sorted order (Section 3.1, ISSUE-012).
 2. Lag buffer shifted every sim substep; zeroed on reset.
 3. Actuator-net error/velocity history **not** reset on episode reset.
-4. Observation history **not** reset per episode (`reset_history_on_episode_reset=False`).
+4. Observation history **not** reset per episode (`reset_history_on_episode_reset=False`). Consequence measured in the port (ISSUES_LOG NOTE-A4): the first 30 steps of an episode see the end of the previous one. Late in training the policy answers a history that shows a fall with saturated actions and falls again, in a loop that holds a few percent of the environments; WTW's released policy does the same more weakly. The port has a switch for experiments that clears the history at an episode reset, `env.reset_history_on_episode_reset` (`scripts/train.py --reset_history_on_episode_reset`); it is off by default, so the quirk is reproduced unless the switch is turned on (ISSUES_LOG NOTE-X1).
 5. `last_actions` reset ordering (Section 6).
 6. Batch-level sign bucketing in the ji22 reward combination.
 7. `feet_slip` mutates `last_contacts`.
@@ -430,5 +435,36 @@ Reading the table: tracking is learned within ~2k iterations. The curriculum sta
 11. Timeout uses `>` (1002-step episodes).
 15. Policy dt is float32-rounded (`0.019999999552965164` s), which sets the step counts in Section 2: episode limit 1001, motor DR every 201 steps, gravity every 401 / cleared at 397. The port computes these counts from `WtwCfg.dt`, never from IsaacLab's `step_dt` (exactly 0.02 s).
 12. Termination uses the current-step base contact force only.
-13. `init_at_random_ep_len=True`.
+13. `init_at_random_ep_len=True`, which never reaches the simulator: episodes start in sync (Section 2, B-01).
+16. Stale `time_outs` on steps without any reset: PPO re-bootstraps the previously flagged envs (Section 10, A-01 = B-02).
 14. Curriculum update on reset uses `ep_len = 500` even for short sums.
+
+## 17. Unitree Go2: what the public Go2 fork changes (reference `third_party/walk-these-ways-go2` @ `d003207`)
+
+The fork renames `go1_gym` to `go2_gym` and adds a Go2 robot. **Sections 1–16 apply to the Go2 unchanged**: after undoing the rename, the environment, rewards, curriculum, history wrapper and learner have no changed line against WTW @ `0e7236b` (ISSUES_LOG NOTE-G1). What differs is the robot and a few numbers.
+
+| topic | Go1 (WTW) | Go2 (fork) | source in the fork |
+|---|---|---|---|
+| URDF | `go1.urdf`, 11.31 kg, trunk 4.8 kg | `go2.urdf`, 15.02 kg, base 6.92 kg | `resources/robots/go2/urdf/go2.urdf` |
+| joints | 12, hip / thigh / calf per leg | the same 12 names, so the policy order `[FL, FR, RL, RR]` and the observation layout carry over | URDF |
+| joint limits (rad) | hip ±0.803, thigh −1.047…4.189, calf −2.697…−0.916 | hip ±1.047; thigh −1.571…3.491 (front) and −0.524…4.538 (rear); calf −2.723…−0.838 | URDF |
+| torque and speed limits | 33.5 N·m on every joint; 50 rad/s hip, 28 rad/s thigh and calf | 23.7 N·m hip and thigh, 35.55 N·m calf; 30.1 and 20.07 rad/s | URDF |
+| bodies after merging fixed joints | base, and hip / thigh / calf / foot per leg: 17 | the same plus `Head_upper` and `Head_lower`: 19. Head contact is not base contact, so it does not end the episode | `dont_collapse` in the URDF; `terminate_after_contacts_on = ["base"]` |
+| collision shapes | trunk box, hip cylinders, thigh and calf boxes, foot spheres r = 0.02 m | base box, hip cylinders, thigh boxes, three cylinders per calf (the calf and two `calflower` parts), foot spheres r = 0.022 m, head cylinder and sphere | URDF |
+| default joint angles | hip ±0.1, thigh 0.8 front / 1.0 rear, calf −1.5 rad | the same | `go2_config.py` |
+| actuator model | the Go1 actuator network `unitree_go1.pt` | **the same Go1 network** (the file is byte-identical); no Go2 network exists in the fork | `scripts/train.py:32`, `go2_gym/envs/base/legged_robot.py:1239` |
+| PD gains | Kp 20, Kd 0.5, used on the robot only | Kp 25, Kd 0.6 in `go2_config.py` (Kp 20, Kd 0.5 in the released run's file), used on the robot only | `go2_config.py:31-32` |
+| envs | 4,000 | 4,096 in the public config; **6,800 in the released run** | `go2_config.py:74`; the release's `parameters.pkl` |
+| start height | 0.34 m | 0.34 m in the public config; **0.42 m in the released run** | `go2_config.py:11`; `parameters.pkl` |
+| torque penalty | −0.0001 | −0.0001 in the public script; **−0.0002 in the released run** | `parameters.pkl` |
+| gravity randomization | ±1 m/s² in `train.py`, ±2 in the released Go1 run (NOTE-S3) | ±1 m/s² in both | `scripts/train.py`; `parameters.pkl` |
+| terrain | flat plane, 5 m tiles for spawning | flat plane, 1 m tiles; the released run has `terrain.curriculum = True`, which only adds a logged `terrain_level` and changes the spawn tile | `scripts/train.py`; `legged_robot.py` `_get_env_origins` |
+| run length | released run: 49,820 iterations logged | released run: 20,000 iterations | `metrics.pkl` |
+
+Three things follow for the port.
+
+1. **The Go2 is simulated with Go1's motors.** The actuator network maps position-error and velocity history to torque and was fitted to Go1 hardware. The fork applies it to a heavier robot with different torque limits. We copy that choice, because the aim is to reproduce the online version, and mark it `# GO2-REF:`.
+2. **The released policy and the public script disagree** on the env count, the start height and the torque penalty. `go2_cfg()` mirrors the public script. The acceptance run uses the released run's parameters, as the Go1 acceptance run did.
+3. **The observation and action interfaces are identical to Go1's** (70 values per frame, 30 frames, 12 actions, action scale 0.25 with the hip scale 0.5), so the learner, the history buffer and the curriculum of sections 6–13 need no Go2 case.
+
+Reference learning curve of the released Go2 run: ACCEPTANCE §7.3 and ISSUES_LOG NOTE-G1.

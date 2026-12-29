@@ -8,7 +8,7 @@ Versions are IsaacLab v3.0.0's own pins (`[tool.isaaclab.versions]` in its `pypr
 | Created / modified | Not touched |
 |---|---|
 | conda env `~/miniconda3/envs/wtw-isaaclab` | conda envs `base`, `microduck`, `symm_rl_isaaclab` |
-| this repo `~/Documents/walk-these-ways-isaaclab`, including submodules `third_party/walk-these-ways` (@ `0e7236b`) and `third_party/IsaacLab` (@ `v3.0.0`) | `~/Documents/symm-rl-isaaclab` and every other folder |
+| this repo `~/Documents/walk-these-ways-isaaclab`, including submodules `third_party/walk-these-ways` (@ `0e7236b`), `third_party/IsaacLab` (@ `v3.0.0`) and, since 2026-12-23, `third_party/walk-these-ways-go2` (@ `d003207`, partial) | `~/Documents/symm-rl-isaaclab` and every other folder |
 | **done:** Node.js 24.24.0 in `~/.local/opt/node-v24.24.0-linux-x64` (+ `~/.local/opt/node` link) with Codex CLI 0.177.3 installed into it | system packages (no `sudo` needed: cmake 3.28, make, g++, bubblewrap are already installed) |
 | **done:** links `~/.local/bin/node`, `~/.local/bin/codex` (Ubuntu's `~/.profile` puts `~/.local/bin` on `PATH` for new login shells) | NVIDIA driver 595 / CUDA 13.2 runtime (pip wheels bring their own CUDA 13.0 libraries) |
 | **done:** Codex plugin for Claude Code, this project only: `.claude/settings.local.json` + plugin cache in `~/.claude/plugins/` | `~/.bashrc`, `~/.profile` and other shell config; the ChatGPT app's bundled Codex |
@@ -46,7 +46,7 @@ mkdir -p ~/Documents/walk-these-ways-isaaclab/.sim/preinstall && ~/miniconda3/en
 
 ## 1. Add the upstream sources as pinned submodules
 
-Run these inside this repo. Both land under `third_party/`, which nothing in this project edits.
+Run these inside this repo. All of them land under `third_party/`, which nothing in this project edits.
 
 ```bash
 cd ~/Documents/walk-these-ways-isaaclab && git submodule add https://github.com/Improbable-AI/walk-these-ways.git third_party/walk-these-ways
@@ -68,7 +68,21 @@ git -C third_party/IsaacLab fetch --depth 1 origin tag v3.0.0 && git -C third_pa
 git config -f .gitmodules submodule.third_party/IsaacLab.shallow true && git add .gitmodules third_party
 ```
 
-Later, a fresh machine gets everything with `git clone --recurse-submodules https://github.com/JY-Din/wtw-isaaclab.git`.
+The Go2 reference (MIGRATION_PLAN §13) is a third submodule, `third_party/walk-these-ways-go2` @ `d003207`. The whole repository is 1.1 GB, so it is fetched as a partial clone with a sparse checkout: 64 files, 66 MB, plus 32 MB of git data. Its files are untrusted data: nothing in it is run or unpickled (AGENTS.md).
+
+```bash
+cd ~/Documents/walk-these-ways-isaaclab/third_party && git clone --filter=blob:none --no-checkout https://github.com/Teddy-Liao/walk-these-ways-go2.git walk-these-ways-go2
+```
+
+```bash
+cd ~/Documents/walk-these-ways-isaaclab/third_party/walk-these-ways-go2 && R=runs/gait-conditioned-agility/pretrain-go2/train/142238.667503 && git sparse-checkout set --no-cone /LICENSE /LICENSES/ /README.md /setup.py /go2_gym/ /go2_gym_learn/ /scripts/ /resources/robots/go2/ /resources/actuator_nets/ /$R/checkpoints/body_latest.jit /$R/checkpoints/adaptation_module_latest.jit /$R/checkpoints/ac_weights_last.pt /$R/curriculum/distribution.pkl /$R/metrics.pkl /$R/parameters.pkl /$R/parameters_cpu.pkl && git checkout --quiet d00320778c61567379b4a304047955c0c0dcae43
+```
+
+```bash
+cd ~/Documents/walk-these-ways-isaaclab && git submodule add https://github.com/Teddy-Liao/walk-these-ways-go2.git third_party/walk-these-ways-go2 && git submodule absorbgitdirs third_party/walk-these-ways-go2
+```
+
+Later, a fresh machine gets the first two with `git clone https://github.com/JY-Din/wtw-isaaclab.git` followed by `git submodule update --init third_party/walk-these-ways third_party/IsaacLab`. Don't use `--recurse-submodules` there: it would download all 1.1 GB of the Go2 fork. Fetch the Go2 reference with the first two commands above instead (the partial-clone and sparse settings are local and are not stored in `.gitmodules`), then `git submodule init third_party/walk-these-ways-go2 && git submodule absorbgitdirs third_party/walk-these-ways-go2`.
 
 ## 2. Create the conda env
 
@@ -170,6 +184,8 @@ Codex runs commands inside a bubblewrap sandbox that replaces `/dev` with a mini
 cd ~/Documents/walk-these-ways-isaaclab && python3 tools/gpu_bridge.py serve --env wtw-isaaclab
 ```
 
+Start it detached for long jobs (`setsid nohup … &`), or it dies with the app or terminal that started it, together with its job (ISSUE-016). A systemd user service doesn't work: Ubuntu's AppArmor policy blocks bubblewrap there.
+
 ```bash
 python3 tools/gpu_bridge.py run -- pytest tests/sim -m sim -q
 ```
@@ -178,7 +194,7 @@ python3 tools/gpu_bridge.py run -- pytest tests/sim -m sim -q
 python3 tools/gpu_bridge.py status
 ```
 
-Stop the server with Ctrl-C. A job that exceeds its timeout (default 30 min, `--timeout` to change, max 4 h) is killed with exit code 124. If Isaac Sim turns out to need the network for anything, start the server with `--allow-net`.
+Stop the server with Ctrl-C. A job that exceeds its timeout (default 30 min, `--timeout` to change, max 14 h, enough for a full 25k-iteration Go1 run) is killed with exit code 124. If Isaac Sim turns out to need the network for anything, start the server with `--allow-net`.
 
 ## 7. Install this repo (after slice S1 has landed)
 
