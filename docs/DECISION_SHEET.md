@@ -1,24 +1,31 @@
 # Decision sheet (2026-12-29)
 
-Asked for by the owner on 2026-12-29. Six decisions wait. Each has the facts, the choices and the main chat's
+Asked for by the owner on 2026-12-29. Corrected the same day at 10:40: D1 first said the test had shown the cause; the review chat's reading found that one of the test's validity checks had failed. Six decisions wait. Each has the facts, the choices and the main chat's
 recommendation; nothing here is decided until the owner answers. One line is enough, for example
-"all as recommended" or "D1 b, D2 a, D3 b, D4 yes, D5 a, D6 yes".
+"all as recommended" or "D1 b then d, D2 a, D3 b, D4 yes, D5 a, D6 yes".
 The record behind each item: `README.md` (status), `docs/SESSIONS.md` §4, `docs/ISSUES_LOG.md`
 (RISK-15, ISSUE-017, NOTE-S5e, NOTE-S5h, NOTE-X1, NOTE-G8, NOTE-G9), `docs/MIGRATION_PLAN.md` §13.
 
-## D1. Training that does not end settled (RISK-15): try a switch that clears the last action at a reset?
+## D1. Training that does not end settled (RISK-15): what next?
 
-- Facts. Go2 seed 2 ended with a share of the robots held at the action limit. The test of 2026-12-28 on a frozen
-  checkpoint shows what carries that state from one episode into the next: the last action of the old episode, which
-  WTW's reset rule (and the port's) leaves in the first observation of the new one. With it zeroed, the held share
-  after a reset falls from 28% (after a fall) and 3.5% (after a timeout) to zero. No fault was found in the port.
-  Not tested: what this does to a training run. Not known: what first puts a walking robot into the state.
-- Choices. (a) Leave it and document it; the port stays WTW's behaviour only. (b) Add a switch, off by default like
-  the history switch, and train on from seed 2's checkpoint 15,600 for 800 iterations with and without it. A full
-  run with it would need a new word. (c) Make the switch the default.
-- Recommendation: **(b)**. It is the same step as for the history switch in December, and it tells whether the
-  cause found on a frozen policy also matters while training.
-- Cost: one small code change through Codex with tests, then about one hour of GPU.
+- Facts. Go2 seed 2 ended with a share of the robots held at the action limit. No fault was found in the port.
+  The test of 2026-12-28 on a frozen checkpoint measured this: with the last action of the old episode zeroed at a
+  reset, the held share after a reset is zero, against 28% (after a fall) and 3.5% (after a timeout). WTW's reset
+  rule (and the port's) leaves that action in the first observation of the new episode.
+- The catch. One validity check that was fixed before the test failed: one patched rollout differs from the
+  unchanged one in six of 1.4 million action values, in robots that were never reset. By the rule fixed beforehand
+  the result is then not read. The review chat infers, without having shown it, that robots influence each other
+  at the rounding level through the shared GPU physics, so the check asked for more than the simulator gives.
+- Not tested: what clearing the action does to a training run. Not known: what first puts a walking robot into
+  the state.
+- Choices. (a) Leave it and document it. (b) One control rollout to show whether the small difference comes from
+  the simulator, with the corrected check written first; then the test is read. (c) Accept the reading as it
+  stands, with the failed check stated. (d) After (b) or (c): add a switch that clears the last action at a reset,
+  off by default like the history switch, and train on from seed 2's checkpoint 15,600 for 800 iterations with and
+  without it. A full run with it would need a new word.
+- Recommendation: **(b)**, then **(d)** if the reading holds.
+- Cost: (b) a small change to the scratch diagnostic through Codex and about 3 minutes of GPU. (d) one small code
+  change through Codex with tests, then about one hour of GPU.
 
 ## D2. How the Go2 result is worded from two training runs
 
@@ -43,7 +50,7 @@ The record behind each item: `README.md` (status), `docs/SESSIONS.md` §4, `docs
   start again with another seed if it fails. (b) As (a), plus one Go1 run of 1,060 iterations with seed 2 and D1's
   switch, to see whether the same carried-over action is involved (25 minutes of GPU). (c) Five more short seeds
   to put a number on the rate (about 2 h of GPU).
-- Recommendation: **(b)** if D1 is (b), otherwise (a).
+- Recommendation: **(b)** if D1 reaches its switch (d), otherwise (a).
 
 ## D4. Criteria v5 for the standing test (ISSUE-017)
 
